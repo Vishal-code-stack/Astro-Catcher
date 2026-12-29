@@ -107,6 +107,153 @@ export function isIntroState(state) {
 }
 
 // ============================================================================
+// Collision & Overlap Resolution Helpers (Phase 9)
+// ============================================================================
+
+/**
+ * Circle-vs-circle overlap test.
+ * @param {number} ax @param {number} ay @param {number} ar
+ * @param {number} bx @param {number} by @param {number} br
+ * @returns {boolean}
+ */
+export function circleVsCircle(ax, ay, ar, bx, by, br) {
+  if (ar <= 0 || br <= 0) return false;
+  const dx = ax - bx;
+  const dy = ay - by;
+  const rSum = ar + br;
+  return dx * dx + dy * dy <= rSum * rSum;
+}
+
+/**
+ * Swept circle-vs-circle test using relative motion from (ax0,ay0)->(ax1,ay1)
+ * against (bx0,by0)->(bx1,by1). Prevents fast-moving objects from tunneling
+ * through the Catcher craft.
+ * @returns {boolean}
+ */
+export function sweptCircleVsCircle(ax0, ay0, ax1, ay1, ar, bx0, by0, bx1, by1, br) {
+  if (ar <= 0 || br <= 0) return false;
+  const rSum = ar + br;
+  // Relative start and displacement of A in B's reference frame.
+  const sx = ax0 - bx0;
+  const sy = ay0 - by0;
+  const rx = (ax1 - ax0) - (bx1 - bx0);
+  const ry = (ay1 - ay0) - (by1 - by0);
+
+  const lenSq = rx * rx + ry * ry;
+  if (lenSq <= 1e-8) {
+    return sx * sx + sy * sy <= rSum * rSum;
+  }
+
+  // Closest point on relative segment t in [0, 1] to origin (0, 0).
+  const t = Math.max(0, Math.min(1, -(sx * rx + sy * ry) / lenSq));
+  const cx = sx + rx * t;
+  const cy = sy + ry * t;
+  return cx * cx + cy * cy <= rSum * rSum;
+}
+
+/**
+ * Circle-vs-AABB overlap test and minimum-translation-vector (MTV) resolution.
+ * Pushes the circle cleanly outside the blocker AABB and reflects velocity.
+ * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} circle
+ * @param {{ x: number, y: number, width: number, height: number, dir?: number, speed?: number }} box
+ * @returns {boolean} True if overlap occurred and was resolved
+ */
+export function resolveCircleVsAABB(circle, box) {
+  if (!circle || !box || circle.radius <= 0 || box.width <= 0 || box.height <= 0) {
+    return false;
+  }
+
+  const hw = box.width * 0.5;
+  const hh = box.height * 0.5;
+  const minX = box.x - hw;
+  const maxX = box.x + hw;
+  const minY = box.y - hh;
+  const maxY = box.y + hh;
+
+  const closestX = Math.max(minX, Math.min(circle.x, maxX));
+  const closestY = Math.max(minY, Math.min(circle.y, maxY));
+
+  const dx = circle.x - closestX;
+  const dy = circle.y - closestY;
+  const distSq = dx * dx + dy * dy;
+  const r = circle.radius;
+
+  if (distSq >= r * r - 1e-6) {
+    return false;
+  }
+
+  if (distSq > 1e-8) {
+    const dist = Math.sqrt(distSq);
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const penetration = r - dist;
+    circle.x += nx * penetration;
+    circle.y += ny * penetration;
+
+    const vn = circle.vx * nx + circle.vy * ny;
+    if (vn < 0) {
+      circle.vx -= 1.85 * vn * nx;
+      circle.vy -= 1.85 * vn * ny;
+    }
+  } else {
+    // Circle center is inside AABB: push out along shallowest axis.
+    const leftPen = circle.x - minX;
+    const rightPen = maxX - circle.x;
+    const topPen = circle.y - minY;
+    const bottomPen = maxY - circle.y;
+    const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+
+    if (minPen === topPen) {
+      circle.y = minY - r;
+      circle.vy = -Math.abs(circle.vy);
+    } else if (minPen === bottomPen) {
+      circle.y = maxY + r;
+      circle.vy = Math.abs(circle.vy);
+    } else if (minPen === leftPen) {
+      circle.x = minX - r;
+      circle.vx = -Math.abs(circle.vx);
+    } else {
+      circle.x = maxX + r;
+      circle.vx = Math.abs(circle.vx);
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Sub-stepped swept circle-vs-AABB resolution so fast-moving objects cannot
+ * tunnel through thin moving blockers.
+ * @param {{ x: number, y: number, prevX?: number, prevY?: number, vx: number, vy: number, radius: number }} circle
+ * @param {{ x: number, y: number, width: number, height: number }} box
+ * @returns {boolean} True if collision occurred
+ */
+export function sweptCircleVsAABB(circle, box) {
+  const x0 = Number.isFinite(circle.prevX) ? circle.prevX : circle.x;
+  const y0 = Number.isFinite(circle.prevY) ? circle.prevY : circle.y;
+  const x1 = circle.x;
+  const y1 = circle.y;
+
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const stepSize = Math.max(4, circle.radius * 0.5);
+  const steps = Math.max(1, Math.min(8, Math.ceil(dist / stepSize)));
+
+  if (steps === 1) {
+    return resolveCircleVsAABB(circle, box);
+  }
+
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    circle.x = x0 + (x1 - x0) * t;
+    circle.y = y0 + (y1 - y0) * t;
+    if (resolveCircleVsAABB(circle, box)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ============================================================================
 // Structured Entity Schemas & Factories (Phase 5)
 // ============================================================================
 
@@ -1667,10 +1814,28 @@ export class GameEngine {
         continue;
       }
 
-      const hitX = Math.abs(item.x - p.x) <= p.width * 0.52 + item.radius * 0.65;
-      const hitY = Math.abs(item.y - p.y) <= p.height * 0.65 + item.radius * 0.65;
+      // Sub-stepped circle-vs-AABB collision against moving blockers (prevents tunneling).
+      for (const blocker of this.state.blockers) {
+        if (sweptCircleVsAABB(item, blocker)) {
+          this._spawnBurst(item.x, item.y, '#f59e0b', 4);
+        }
+      }
 
-      if (hitX && hitY) {
+      // Swept circle-vs-circle catch check against Catcher craft.
+      if (
+        sweptCircleVsCircle(
+          item.prevX,
+          item.prevY,
+          item.x,
+          item.y,
+          item.radius,
+          p.prevX,
+          p.prevY,
+          p.x,
+          p.y,
+          p.radius,
+        )
+      ) {
         if (p.activeTargetID === item.id) {
           p.activeTargetID = null;
           this._resetTypingState();
@@ -1732,10 +1897,30 @@ export class GameEngine {
         continue;
       }
 
-      const hitX = Math.abs(deb.x - p.x) <= p.width * 0.52 + deb.radius * 0.65;
-      const hitY = Math.abs(deb.y - p.y) <= p.height * 0.65 + deb.radius * 0.65;
+      // Sub-stepped circle-vs-AABB collision against moving blockers (prevents tunneling).
+      for (const blocker of this.state.blockers) {
+        if (sweptCircleVsAABB(deb, blocker)) {
+          this._spawnBurst(deb.x, deb.y, '#f59e0b', 4);
+        }
+      }
 
-      if (hitX && hitY && deb.deflectedTimer <= 0 && this.state.invulnTimer <= 0) {
+      // Swept circle-vs-circle collision against Catcher craft (respects i-frames).
+      if (
+        deb.deflectedTimer <= 0 &&
+        this.state.invulnTimer <= 0 &&
+        sweptCircleVsCircle(
+          deb.prevX,
+          deb.prevY,
+          deb.x,
+          deb.y,
+          deb.radius,
+          p.prevX,
+          p.prevY,
+          p.x,
+          p.y,
+          p.radius,
+        )
+      ) {
         this._handleDebrisHit(deb);
         if (!isPlayingState(this.state.phase)) return;
         continue;
