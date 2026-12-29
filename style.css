@@ -983,6 +983,18 @@ kbd {
     display: none;
   }
 
+  .hud-buffer {
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    padding: 4px 10px;
+    gap: 6px;
+  }
+
+  .buffer-readout {
+    font-size: 0.8rem;
+    min-width: 5ch;
+  }
+
   .hud-label {
     font-size: 0.6rem;
     letter-spacing: 0.1em;
