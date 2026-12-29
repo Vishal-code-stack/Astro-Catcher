@@ -1,8 +1,9 @@
 /**
  * main.js
- * Application entry point for Astro Catcher (Phase 4).
- * Composes AudioManager, Renderer, and strict state-machine GameEngine,
- * maps all 8 states to overlays, and gates UI/keyboard input during transitions.
+ * Application entry point for Astro Catcher (Phase 6).
+ * Composes AudioManager, Renderer, and GameEngine, maps all 8 states to DOM
+ * overlays, and captures normalized typing input, Backspace, ESC buffer clear,
+ * arrow steering, and mouse-click target focus.
  */
 
 import { AudioManager } from './audio.js';
@@ -23,6 +24,11 @@ function bootstrap() {
   const ui = {
     hud: getElement('hud'),
     hudTelemetry: getElement('hud-telemetry'),
+    hudBuffer: getElement('hud-buffer'),
+    hudBufferMode: getElement('hud-buffer-mode'),
+    hudBufferTyped: getElement('hud-buffer-typed'),
+    hudBufferRest: getElement('hud-buffer-rest'),
+
     hudScore: getElement('hud-score'),
     hudGoal: getElement('hud-goal'),
     hudLevel: getElement('hud-level'),
@@ -86,7 +92,6 @@ function bootstrap() {
     el.classList.toggle('hidden', !visible);
   };
 
-  /** Enable/disable screen action buttons during transition lock windows. */
   const syncTransitionLockUI = ({ locked, progress, phase, remaining }) => {
     ui.introProgressBar.style.width = `${Math.round(progress * 100)}%`;
 
@@ -126,9 +131,11 @@ function bootstrap() {
     onStateChange(phase, snapshot) {
       const showHud =
         isIntroState(phase) || isPlayingState(phase) || phase === GameState.PAUSED;
+      const showLiveBars = isPlayingState(phase) || phase === GameState.PAUSED;
 
       toggleOverlay(ui.hud, showHud);
-      toggleOverlay(ui.hudTelemetry, isPlayingState(phase) || phase === GameState.PAUSED);
+      toggleOverlay(ui.hudTelemetry, showLiveBars);
+      toggleOverlay(ui.hudBuffer, showLiveBars);
       toggleOverlay(ui.overlayMenu, phase === GameState.TITLE);
       toggleOverlay(ui.overlayIntro, isIntroState(phase));
       toggleOverlay(ui.overlayPause, phase === GameState.PAUSED);
@@ -172,6 +179,28 @@ function bootstrap() {
       ui.hudCountValuables.textContent = String(hud.valuableCount ?? 0);
       ui.hudCountDebris.textContent = String(hud.debrisCount ?? 0);
       ui.hudCountBlockers.textContent = String(hud.blockerCount ?? 0);
+
+      // Update active typing buffer readout & lock state
+      const typed = hud.typingBuffer || '';
+      const prompt = (hud.activePrompt || '').toUpperCase();
+      const rest = prompt && prompt.startsWith(typed) ? prompt.slice(typed.length) : prompt;
+
+      ui.hudBufferTyped.textContent = typed;
+      ui.hudBufferRest.textContent = typed ? rest : prompt || 'TYPE TO LOCK';
+
+      const isLocked = Boolean(hud.bufferLocked || hud.manualFocus);
+      const isError = hud.lastKeyStatus === 'miss';
+
+      ui.hudBuffer.classList.toggle('is-locked', isLocked && !isError);
+      ui.hudBuffer.classList.toggle('is-error', isError);
+
+      ui.hudBufferMode.textContent = isError
+        ? 'MISS'
+        : hud.manualFocus
+          ? 'FOCUS'
+          : hud.bufferLocked
+            ? 'LOCKED'
+            : 'AUTO';
     },
     onTransitionLock: syncTransitionLockUI,
     onStatus(text) {
@@ -181,7 +210,7 @@ function bootstrap() {
 
   const unlockAudio = () => audio.unlock();
 
-  // ---- Button handlers (gated cleanly through engine transition guards) ----
+  // ---- Button handlers ----
   const bindClick = (el, handler) => {
     el.addEventListener('click', () => {
       unlockAudio();
@@ -217,40 +246,65 @@ function bootstrap() {
   ui.btnMute.addEventListener('click', handleMuteToggle);
   ui.btnMenuMute.addEventListener('click', handleMuteToggle);
 
-  // ---- Keyboard controls (strictly gated by state & transition locks) ----
+  // ---- Keyboard controls (typing buffer, Backspace, ESC clear, Arrow steer) ----
   window.addEventListener('keydown', (event) => {
     unlockAudio();
-    const key = event.key.toLowerCase();
 
-    // Prevent browser scrolling on game keys.
-    if (key === 'arrowleft' || key === 'arrowright' || key === ' ') {
+    const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+    const rawKey = event.key;
+    const key = rawKey.toLowerCase();
+    const playing = isPlayingState(engine.state.phase);
+
+    // Prevent browser scrolling or navigating back on game keys.
+    if (key === 'arrowleft' || key === 'arrowright' || key === ' ' || (playing && key === 'backspace')) {
       event.preventDefault();
     }
 
-    // Audio toggle is always allowed.
-    if (key === 'm' && !event.repeat) {
+    // Ctrl+M / Cmd+M or M outside active gameplay toggles mute cleanly.
+    if (key === 'm' && !event.repeat && (event.ctrlKey || event.metaKey || !playing)) {
       handleMuteToggle();
       return;
     }
 
-    // Pause toggle only allowed in PLAYING_L1, PLAYING_L2, or PAUSED (ignoring repeats/locks).
-    if ((key === 'p' || key === 'escape') && !event.repeat) {
-      engine.togglePause();
-      return;
-    }
-
-    // Gameplay directional input is strictly locked outside unlocked PLAYING states.
-    if (key === 'arrowleft' || key === 'a') {
+    // Arrow keys steer the Catcher craft during gameplay (kept separate from A-Z typing).
+    if (key === 'arrowleft') {
       engine.setDirectionalInput('left', true);
       return;
     }
-    if (key === 'arrowright' || key === 'd') {
+    if (key === 'arrowright') {
       engine.setDirectionalInput('right', true);
       return;
     }
 
-    // Screen confirm key (Enter / Space): ignore key repeats & enforce transition lock.
-    if ((key === 'enter' || key === ' ') && !event.repeat && engine.isScreenActionAllowed()) {
+    // Escape clears the active typing buffer/lock first; otherwise toggles Pause.
+    if (key === 'escape' && !event.repeat) {
+      if (playing && engine.clearTypingBuffer()) {
+        return;
+      }
+      engine.togglePause();
+      return;
+    }
+
+    // P toggles Pause only outside active gameplay so typing words like "PULSE" never pauses.
+    if (key === 'p' && !event.repeat && !playing && !hasModifier) {
+      engine.togglePause();
+      return;
+    }
+
+    // Active gameplay typing capture (case-normalized in engine).
+    if (playing && !hasModifier) {
+      if (key === 'backspace') {
+        engine.handleBackspace();
+        return;
+      }
+      if (/^[a-z0-9]$/i.test(rawKey) && !event.repeat) {
+        engine.handleTypeChar(rawKey);
+        return;
+      }
+    }
+
+    // Screen confirm key (Enter / Space) outside active gameplay (strict lock respected).
+    if (!playing && (key === 'enter' || key === ' ') && !event.repeat && engine.isScreenActionAllowed()) {
       const phase = engine.state.phase;
       if (phase === GameState.TITLE || phase === GameState.WIN || phase === GameState.LOSE) {
         if (engine.startNewGame()) audio.playClick();
@@ -264,27 +318,30 @@ function bootstrap() {
 
   window.addEventListener('keyup', (event) => {
     const key = event.key.toLowerCase();
-    if (key === 'arrowleft' || key === 'a') {
+    if (key === 'arrowleft') {
       engine.setDirectionalInput('left', false);
-    } else if (key === 'arrowright' || key === 'd') {
+    } else if (key === 'arrowright') {
       engine.setDirectionalInput('right', false);
     }
   });
 
-  // ---- Pointer / Touch controls (mapped into centered orbital playfield) ----
-  const updatePointer = (clientX, clientY) => {
-    if (!engine.isGameplayInputAllowed()) return;
-    const pos = renderer.viewportToWorld(clientX, clientY);
-    engine.setPointerX(pos.x);
-  };
-
+  // ---- Pointer / Touch controls: click focuses a specific object, move steers Catcher ----
   canvas.addEventListener('pointerdown', (event) => {
     unlockAudio();
-    updatePointer(event.clientX, event.clientY);
+    if (!engine.isGameplayInputAllowed()) return;
+
+    const pos = renderer.viewportToWorld(event.clientX, event.clientY);
+    // Attempt to lock focus onto a clicked valuable object first; fall back to steering.
+    const focused = engine.focusObjectAt(pos.x, pos.y);
+    if (!focused) {
+      engine.setPointerX(pos.x);
+    }
   });
 
   canvas.addEventListener('pointermove', (event) => {
-    updatePointer(event.clientX, event.clientY);
+    if (!engine.isGameplayInputAllowed()) return;
+    const pos = renderer.viewportToWorld(event.clientX, event.clientY);
+    engine.setPointerX(pos.x);
   });
 
   // ---- Responsive resize, DPR watcher & tab visibility ----

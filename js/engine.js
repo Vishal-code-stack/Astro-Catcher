@@ -156,6 +156,10 @@ export function isIntroState(state) {
  * @property {string | null} activeTargetID
  * @property {string} activeTargetLabel
  * @property {string} activePrompt
+ * @property {string} typingBuffer
+ * @property {boolean} bufferLocked
+ * @property {boolean} manualFocus
+ * @property {string} lastKeyStatus
  * @property {number} valuableCount
  * @property {number} debrisCount
  * @property {number} blockerCount
@@ -300,6 +304,10 @@ export function createHudState(overrides = {}) {
     activeTargetID: overrides.activeTargetID ?? null,
     activeTargetLabel: overrides.activeTargetLabel ?? '',
     activePrompt: overrides.activePrompt ?? '',
+    typingBuffer: overrides.typingBuffer ?? '',
+    bufferLocked: Boolean(overrides.bufferLocked),
+    manualFocus: Boolean(overrides.manualFocus),
+    lastKeyStatus: overrides.lastKeyStatus ?? 'idle',
     valuableCount: overrides.valuableCount ?? 0,
     debrisCount: overrides.debrisCount ?? 0,
     blockerCount: overrides.blockerCount ?? 0,
@@ -471,6 +479,11 @@ export class GameEngine {
       transitionLockDuration: 0,
       transitionLockRemaining: 0,
       player: createCatcher({ x: WORLD.width / 2, y: WORLD.height - 62 }),
+      typingBuffer: '',
+      bufferLocked: false,
+      manualFocusID: null,
+      lastKeyStatus: 'idle',
+      keyFeedbackTimer: 0,
       /** @type {ValuableObject[]} */
       valuables: [],
       /** @type {Debris[]} */
@@ -526,7 +539,7 @@ export class GameEngine {
           this.state.phase = GameState.TITLE;
           this._pausedFrom = null;
           this.clearTimers();
-          this.resetInput();
+          this.resetInput({ clearBuffer: true });
           this.state.valuables = [];
           this.state.debris = [];
           this.state.blockers = [];
@@ -644,7 +657,7 @@ export class GameEngine {
           this.state.phase = GameState.WIN;
           this._pausedFrom = null;
           this.clearTimers();
-          this.resetInput();
+          this.resetInput({ clearBuffer: true });
           this.audio.playLevelComplete();
           this._engageLock(LOCK_DURATIONS.RESULT, true);
           this._emitState();
@@ -661,7 +674,7 @@ export class GameEngine {
           this.state.phase = GameState.LOSE;
           this._pausedFrom = null;
           this.clearTimers();
-          this.resetInput();
+          this.resetInput({ clearBuffer: true });
           this.audio.playGameOver();
           this._engageLock(LOCK_DURATIONS.RESULT, true);
           this._emitState();
@@ -697,11 +710,23 @@ export class GameEngine {
     });
   }
 
-  /** Clear all held movement keys and pointer targets. */
-  resetInput() {
+  /** Clear all held movement keys and pointer targets. Optionally clear typing buffer. */
+  resetInput({ clearBuffer = false } = {}) {
     this.input.left = false;
     this.input.right = false;
     this.input.pointerX = null;
+    if (clearBuffer) {
+      this._resetTypingState();
+    }
+  }
+
+  /** @private */
+  _resetTypingState() {
+    this.state.typingBuffer = '';
+    this.state.bufferLocked = false;
+    this.state.manualFocusID = null;
+    this.state.lastKeyStatus = 'idle';
+    this.state.keyFeedbackTimer = 0;
   }
 
   /** Start the fixed-timestep update loop and bootstrap the TITLE state. */
@@ -895,6 +920,195 @@ export class GameEngine {
     this.input.pointerX = worldX;
   }
 
+  /**
+   * Handle a single typed character: normalize to uppercase, auto-lock onto the
+   * closest matching valuable prompt, and capture immediately on exact match.
+   * @param {string} rawChar
+   * @returns {'hit' | 'complete' | 'miss' | 'ignored'}
+   */
+  handleTypeChar(rawChar) {
+    if (!this.isGameplayInputAllowed()) return 'ignored';
+    const ch = String(rawChar || '').toUpperCase();
+    if (!/^[A-Z0-9]$/.test(ch)) return 'ignored';
+
+    const candidate = this.state.typingBuffer + ch;
+    const p = this.state.player;
+
+    // 1. Prefer keeping lock on active target if candidate still matches its prefix.
+    let target = p.activeTargetID
+      ? this.state.valuables.find((v) => v.id === p.activeTargetID)
+      : null;
+
+    const activeMatches =
+      target && target.promptText.toUpperCase().startsWith(candidate);
+
+    if (!activeMatches) {
+      // 2. Auto-lock onto the closest matching valuable object (tie-break by lowest TTL).
+      target = this._findClosestMatchingValuable(candidate);
+      if (!target) {
+        this.state.lastKeyStatus = 'miss';
+        this.state.keyFeedbackTimer = 0.25;
+        this.audio.playTypeError();
+        this._emitHud(true);
+        return 'miss';
+      }
+      // Re-targeting overrides any prior manual click focus that no longer matches.
+      this.state.manualFocusID = null;
+    }
+
+    p.activeTargetID = target.id;
+    this.state.typingBuffer = candidate;
+    this.state.bufferLocked = true;
+    this.state.lastKeyStatus = 'hit';
+    this.state.keyFeedbackTimer = 0.16;
+
+    // 3. Exact prompt completion immediately secures the target!
+    if (candidate === target.promptText.toUpperCase()) {
+      this.state.lastKeyStatus = 'complete';
+      this.state.typingBuffer = '';
+      this.state.bufferLocked = false;
+      this.state.manualFocusID = null;
+      p.activeTargetID = null;
+      this._removeValuableById(target.id);
+      this._handleValuableCatch(target);
+      this._syncActiveTarget();
+      this._emitHud(true);
+      return 'complete';
+    }
+
+    this.audio.playTypeKey();
+    this._emitHud(true);
+    return 'hit';
+  }
+
+  /**
+   * Remove the last character from the active typing buffer and re-evaluate lock.
+   * @returns {boolean} True if buffer changed
+   */
+  handleBackspace() {
+    if (!this.isGameplayInputAllowed()) return false;
+    if (this.state.typingBuffer.length === 0) return false;
+
+    this.state.typingBuffer = this.state.typingBuffer.slice(0, -1);
+    this.state.lastKeyStatus = 'clear';
+    this.state.keyFeedbackTimer = 0.14;
+
+    if (this.state.typingBuffer.length === 0) {
+      this.state.bufferLocked = this.state.manualFocusID !== null;
+      if (!this.state.bufferLocked) {
+        this._syncActiveTarget();
+      }
+    } else {
+      const current = this.state.player.activeTargetID
+        ? this.state.valuables.find((v) => v.id === this.state.player.activeTargetID)
+        : null;
+      if (!current || !current.promptText.toUpperCase().startsWith(this.state.typingBuffer)) {
+        const best = this._findClosestMatchingValuable(this.state.typingBuffer);
+        this.state.player.activeTargetID = best ? best.id : null;
+        this.state.manualFocusID = null;
+      }
+    }
+
+    this.audio.playTypeClear();
+    this._emitHud(true);
+    return true;
+  }
+
+  /**
+   * Clear the active typing buffer and any active manual focus lock.
+   * Returns true if something was cleared (so ESC only pauses when buffer is already clear).
+   * @returns {boolean}
+   */
+  clearTypingBuffer() {
+    const hadState =
+      this.state.typingBuffer.length > 0 ||
+      this.state.bufferLocked ||
+      this.state.manualFocusID !== null;
+    if (!hadState) return false;
+
+    this.state.typingBuffer = '';
+    this.state.bufferLocked = false;
+    this.state.manualFocusID = null;
+    this.state.lastKeyStatus = 'clear';
+    this.state.keyFeedbackTimer = 0.16;
+    this._syncActiveTarget();
+    this.audio.playTypeClear();
+    this._emitHud(true);
+    return true;
+  }
+
+  /**
+   * Focus a specific valuable object clicked with the mouse/touch pointer.
+   * @param {number} worldX
+   * @param {number} worldY
+   * @returns {boolean} True if a valuable object was focused
+   */
+  focusObjectAt(worldX, worldY) {
+    if (!this.isGameplayInputAllowed()) return false;
+
+    let closest = null;
+    let bestDistSq = Infinity;
+
+    for (const item of this.state.valuables) {
+      const hitRadius = item.radius + 28;
+      const dx = worldX - item.x;
+      const dy = worldY - item.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= hitRadius * hitRadius && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        closest = item;
+      }
+    }
+
+    if (!closest) return false;
+
+    this.state.player.activeTargetID = closest.id;
+    this.state.manualFocusID = closest.id;
+    // Preserve buffer if it is still a valid prefix of the clicked object; otherwise reset it.
+    if (
+      this.state.typingBuffer.length > 0 &&
+      !closest.promptText.toUpperCase().startsWith(this.state.typingBuffer)
+    ) {
+      this.state.typingBuffer = '';
+    }
+    this.state.bufferLocked = true;
+    this.state.lastKeyStatus = 'hit';
+    this.state.keyFeedbackTimer = 0.16;
+    this._spawnBurst(closest.x, closest.y, closest.kind === 'comet' ? '#22d3ee' : '#fbbf24', 5);
+    this.audio.playTargetFocus();
+    this._emitHud(true);
+    return true;
+  }
+
+  /** @private */
+  _removeValuableById(id) {
+    const idx = this.state.valuables.findIndex((v) => v.id === id);
+    if (idx !== -1) this.state.valuables.splice(idx, 1);
+  }
+
+  /** @private — closest matching prompt to the Catcher craft (tie-break by lowest TTL) */
+  _findClosestMatchingValuable(prefixUpper) {
+    const p = this.state.player;
+    let best = null;
+    let bestDistSq = Infinity;
+
+    for (const item of this.state.valuables) {
+      if (!item.promptText.toUpperCase().startsWith(prefixUpper)) continue;
+      const dx = item.x - p.x;
+      const dy = item.y - p.y;
+      const distSq = dx * dx + dy * dy;
+      if (
+        !best ||
+        distSq < bestDistSq - 1 ||
+        (Math.abs(distSq - bestDistSq) <= 1 && item.ttl < best.ttl)
+      ) {
+        best = item;
+        bestDistSq = distSq;
+      }
+    }
+    return best;
+  }
+
   /** @private */
   _resetRound() {
     this.clearTimers();
@@ -913,7 +1127,7 @@ export class GameEngine {
       }),
     );
     this.spawnTimer = 0.45;
-    this.resetInput();
+    this.resetInput({ clearBuffer: true });
     this.state.player.x = WORLD.width / 2;
     this.state.player.prevX = WORLD.width / 2;
     this.state.player.vx = 0;
@@ -992,6 +1206,14 @@ export class GameEngine {
 
     this._updateParticles(dt);
     this._updatePopups(dt);
+
+    if (this.state.keyFeedbackTimer > 0) {
+      this.state.keyFeedbackTimer = Math.max(0, this.state.keyFeedbackTimer - dt);
+      if (this.state.keyFeedbackTimer === 0 && this.state.lastKeyStatus !== 'idle') {
+        this.state.lastKeyStatus = 'idle';
+        this._emitHud();
+      }
+    }
 
     if (!playing) {
       // Gently glide catcher back to center on non-playing screens.
@@ -1152,7 +1374,10 @@ export class GameEngine {
 
       if (item.ttl <= 0) {
         this._spawnPopup(item.x, Math.max(24, item.y), 'EXPIRED', '#7c93ad');
-        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        if (p.activeTargetID === item.id) {
+          p.activeTargetID = null;
+          this._resetTypingState();
+        }
         continue;
       }
 
@@ -1160,14 +1385,20 @@ export class GameEngine {
       const hitY = Math.abs(item.y - p.y) <= p.height * 0.65 + item.radius * 0.65;
 
       if (hitX && hitY) {
-        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        if (p.activeTargetID === item.id) {
+          p.activeTargetID = null;
+          this._resetTypingState();
+        }
         this._handleValuableCatch(item);
         if (!isPlayingState(this.state.phase)) return;
         continue;
       }
 
       if (item.y - item.radius > WORLD.height + 16) {
-        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        if (p.activeTargetID === item.id) {
+          p.activeTargetID = null;
+          this._resetTypingState();
+        }
         this.audio.playMiss();
         continue;
       }
@@ -1218,7 +1449,7 @@ export class GameEngine {
     this.state.debris = remaining;
   }
 
-  /** @private — keep catcher activeTargetID locked on the lowest-TTL active valuable */
+  /** @private — keep catcher activeTargetID locked on the active or closest valuable */
   _syncActiveTarget() {
     const p = this.state.player;
     const current = p.activeTargetID
@@ -1226,18 +1457,17 @@ export class GameEngine {
       : null;
     if (current) return;
 
+    if (this.state.manualFocusID !== null || this.state.bufferLocked) {
+      this._resetTypingState();
+    }
+
     if (this.state.valuables.length === 0) {
       p.activeTargetID = null;
       return;
     }
 
-    let next = this.state.valuables[0];
-    for (let i = 1; i < this.state.valuables.length; i++) {
-      if (this.state.valuables[i].ttl < next.ttl) {
-        next = this.state.valuables[i];
-      }
-    }
-    p.activeTargetID = next.id;
+    const next = this._findClosestMatchingValuable('');
+    p.activeTargetID = next ? next.id : null;
   }
 
   /** @private */
@@ -1375,6 +1605,10 @@ export class GameEngine {
       activeTargetID: active ? active.id : null,
       activeTargetLabel: active ? active.label : '',
       activePrompt: active ? active.promptText : '',
+      typingBuffer: this.state.typingBuffer,
+      bufferLocked: this.state.bufferLocked,
+      manualFocus: this.state.manualFocusID !== null,
+      lastKeyStatus: this.state.lastKeyStatus,
       valuableCount: this.state.valuables.length,
       debrisCount: this.state.debris.length,
       blockerCount: this.state.blockers.length,
@@ -1388,6 +1622,10 @@ export class GameEngine {
       hud.phase,
       hud.activeTargetID || '',
       hud.activePrompt,
+      hud.typingBuffer,
+      hud.bufferLocked ? 1 : 0,
+      hud.manualFocus ? 1 : 0,
+      hud.lastKeyStatus,
       hud.valuableCount,
       hud.debrisCount,
       hud.blockerCount,

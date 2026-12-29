@@ -121,6 +121,22 @@ export class AudioManager {
     this._tone({ type: 'triangle', startFreq: 520, endFreq: 680, duration: 0.06, gain: 0.25 });
   }
 
+  playTypeKey() {
+    this._tone({ type: 'square', startFreq: 760, endFreq: 920, duration: 0.035, gain: 0.1 });
+  }
+
+  playTypeError() {
+    this._tone({ type: 'sawtooth', startFreq: 185, endFreq: 120, duration: 0.09, gain: 0.18 });
+  }
+
+  playTypeClear() {
+    this._tone({ type: 'triangle', startFreq: 420, endFreq: 260, duration: 0.08, gain: 0.16 });
+  }
+
+  playTargetFocus() {
+    this._tone({ type: 'sine', startFreq: 600, endFreq: 860, duration: 0.07, gain: 0.18 });
+  }
+
   playCatch() {
     this._tone({ type: 'sine', startFreq: 520, endFreq: 780, duration: 0.11, gain: 0.32 });
     this._tone({ type: 'triangle', startFreq: 780, endFreq: 1040, duration: 0.12, gain: 0.18, delay: 0.04 });

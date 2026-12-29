@@ -590,6 +590,102 @@ kbd {
   border-radius: 4px;
 }
 
+/* Active typing buffer bar */
+.hud-buffer {
+  position: absolute;
+  bottom: calc(38px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 196px;
+  padding: 6px 14px;
+  font-family: var(--font-mono);
+  background: rgba(4, 10, 24, 0.88);
+  border: 1px solid rgba(34, 211, 238, 0.38);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 18px rgba(34, 211, 238, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 200ms var(--ease), visibility 200ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.hud-buffer.is-locked {
+  border-color: rgba(251, 191, 36, 0.68);
+  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 20px rgba(251, 191, 36, 0.25);
+}
+
+.hud-buffer.is-error {
+  border-color: var(--danger);
+  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 22px var(--danger-glow);
+  animation: buffer-shake 180ms ease-out;
+}
+
+@keyframes buffer-shake {
+  0%, 100% { transform: translateX(-50%); }
+  25% { transform: translateX(calc(-50% - 5px)); }
+  75% { transform: translateX(calc(-50% + 5px)); }
+}
+
+.buffer-mode {
+  padding: 1px 6px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cyan-bright);
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  border-radius: 3px;
+}
+
+.hud-buffer.is-locked .buffer-mode {
+  color: var(--gold-bright);
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.hud-buffer.is-error .buffer-mode {
+  color: var(--danger-bright);
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.buffer-prompt-glyph {
+  color: var(--cyan);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.buffer-readout {
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  min-width: 7ch;
+}
+
+.buffer-typed {
+  color: var(--gold-bright);
+  text-shadow: 0 0 10px var(--gold-glow);
+}
+
+.buffer-rest {
+  color: rgba(165, 243, 252, 0.42);
+}
+
+.buffer-caret {
+  color: var(--cyan);
+  animation: caret-blink 900ms steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+
 /* Footer status bar */
 .status-bar {
   position: absolute;

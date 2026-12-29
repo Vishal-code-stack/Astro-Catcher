@@ -185,7 +185,7 @@ export class Renderer {
     const isNarrow = this.width < 640;
     const sidePad = isNarrow ? 12 : 28;
     const topPad = isNarrow ? 80 : 88;
-    const bottomPad = isNarrow ? 42 : 46;
+    const bottomPad = isNarrow ? 72 : 78;
 
     const availW = Math.max(120, this.width - sidePad * 2);
     const availH = Math.max(120, this.height - topPad - bottomPad);
@@ -302,7 +302,15 @@ export class Renderer {
     this._drawBlockers(ctx, blockers, t);
     this._drawTargetLink(ctx, state.player, valuables, activeTargetID, t);
     this._drawIncomingWarnings(ctx, debris, state.time);
-    this._drawValuables(ctx, valuables, activeTargetID, t, state.time);
+    this._drawValuables(
+      ctx,
+      valuables,
+      activeTargetID,
+      state.typingBuffer || '',
+      Boolean(state.bufferLocked),
+      t,
+      state.time,
+    );
     this._drawDebris(ctx, debris, t, state.time);
     this._drawPlayer(ctx, state.player, accent, state.time, t);
     this._drawParticles(ctx, state.particles, t);
@@ -693,19 +701,25 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** @private — render valuable space objects with TTL arcs, prompts, and active lock reticle */
-  _drawValuables(ctx, valuables, activeTargetID, alpha, time) {
+  /** @private — render valuable space objects with TTL arcs, matched prompt prefixes, and lock reticle */
+  _drawValuables(ctx, valuables, activeTargetID, typingBuffer, bufferLocked, alpha, time) {
     if (!valuables || valuables.length === 0) return;
+
+    const bufferUpper = typingBuffer ? typingBuffer.toUpperCase() : '';
 
     for (const item of valuables) {
       const ex = lerp(item.prevX ?? item.x, item.x, alpha);
       const ey = lerp(item.prevY ?? item.y, item.y, alpha);
       const erot = lerp(item.prevRotation ?? item.rotation, item.rotation, alpha);
       const isActive = item.id === activeTargetID;
+      const promptUpper = (item.promptText || '').toUpperCase();
+      const matchesPrefix = bufferUpper.length > 0 && promptUpper.startsWith(bufferUpper);
+      const dimmed = bufferUpper.length > 0 && !matchesPrefix && !isActive;
       const ttlRatio = item.maxTtl > 0 ? Math.max(0, Math.min(1, item.ttl / item.maxTtl)) : 1;
 
       ctx.save();
       ctx.translate(ex, ey);
+      if (dimmed) ctx.globalAlpha = 0.45;
 
       // Token geometry
       ctx.save();
@@ -719,19 +733,23 @@ export class Renderer {
       // Thin TTL drain arc around token
       const arcR = item.radius + 9;
       ctx.strokeStyle = ttlRatio < 0.32 ? PALETTE.amber : item.kind === 'comet' ? PALETTE.cyan : PALETTE.gold;
-      ctx.globalAlpha = isActive ? 0.9 : 0.45;
-      ctx.lineWidth = isActive ? 1.8 : 1.1;
+      ctx.globalAlpha = dimmed ? 0.25 : isActive ? 0.92 : 0.45;
+      ctx.lineWidth = isActive ? 1.9 : 1.1;
       ctx.beginPath();
       ctx.arc(0, 0, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ttlRatio);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = dimmed ? 0.45 : 1;
 
-      // Active target corner lock reticle
+      // Active target corner lock reticle (gold/cyan highlight, double tick when buffer-locked)
       if (isActive) {
         const box = item.radius + 13;
         const arm = 6;
-        ctx.strokeStyle = item.kind === 'comet' ? PALETTE.cyanBright : PALETTE.goldBright;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = bufferLocked
+          ? PALETTE.goldBright
+          : item.kind === 'comet'
+            ? PALETTE.cyanBright
+            : PALETTE.goldBright;
+        ctx.lineWidth = bufferLocked ? 2 : 1.5;
         for (const [sx, sy] of [
           [-1, -1],
           [1, -1],
@@ -746,17 +764,38 @@ export class Renderer {
         }
       }
 
-      // Crisp monospace promptText label below valuable object
-      if (item.promptText && ey > -10) {
-        ctx.font = `700 ${isActive ? 11 : 10}px ${MONO_FONT}`;
-        ctx.textAlign = 'center';
+      // Crisp monospace promptText label with matched-prefix highlight
+      if (promptUpper && ey > -10) {
+        const fontSize = isActive ? 11.5 : 10;
+        const labelY = item.radius + 15;
+        ctx.font = `700 ${fontSize}px ${MONO_FONT}`;
         ctx.textBaseline = 'top';
-        ctx.fillStyle = isActive
-          ? item.kind === 'comet'
-            ? PALETTE.cyanBright
-            : PALETTE.goldBright
-          : 'rgba(203, 213, 225, 0.72)';
-        ctx.fillText(item.promptText, 0, item.radius + 15);
+
+        if ((matchesPrefix || (isActive && bufferUpper.length > 0)) && promptUpper.startsWith(bufferUpper)) {
+          const typed = promptUpper.slice(0, bufferUpper.length);
+          const rest = promptUpper.slice(bufferUpper.length);
+          const fullW = typeof ctx.measureText === 'function' ? ctx.measureText(promptUpper).width : promptUpper.length * 7;
+          const typedW = typeof ctx.measureText === 'function' ? ctx.measureText(typed).width : typed.length * 7;
+          const startX = -fullW / 2;
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = PALETTE.goldBright;
+          ctx.shadowColor = PALETTE.gold;
+          ctx.shadowBlur = 8;
+          ctx.fillText(typed, startX, labelY);
+
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = item.kind === 'comet' ? PALETTE.cyanBright : 'rgba(226, 232, 240, 0.75)';
+          ctx.fillText(rest, startX + typedW, labelY);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.fillStyle = isActive
+            ? item.kind === 'comet'
+              ? PALETTE.cyanBright
+              : PALETTE.goldBright
+            : 'rgba(203, 213, 225, 0.72)';
+          ctx.fillText(promptUpper, 0, labelY);
+        }
       }
 
       ctx.restore();
