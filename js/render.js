@@ -1,8 +1,11 @@
 /**
  * render.js
- * Full-viewport, DPR-aware Canvas 2D renderer with centered orbital playfield
- * framing for Astro Catcher. Strictly reads state snapshots — never mutates
- * simulation state.
+ * Deep Space Arcade Canvas 2D renderer (Phase 3).
+ * Full-viewport, DPR-aware, centered orbital playfield with subtle parallax
+ * starfield, thin orbital grid lines, glowing cyan/gold collectibles, warning
+ * amber/red debris tokens, and crisp monospace telemetry typography.
+ *
+ * Strictly reads state snapshots — never mutates simulation state.
  */
 
 /** Logical world dimensions shared by physics and renderer for display parity. */
@@ -11,17 +14,31 @@ export const WORLD = Object.freeze({
   height: 640,
 });
 
+const MONO_FONT =
+  'ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+
 const PALETTE = Object.freeze({
-  bgTop: '#040712',
-  bgBottom: '#0a122e',
-  playfieldTop: 'rgba(8, 15, 38, 0.72)',
-  playfieldBottom: 'rgba(4, 9, 24, 0.84)',
-  playerBody: '#e2e8f0',
-  playerTrim: '#38bdf8',
-  star: '#fde047',
-  comet: '#67e8f9',
-  hazard: '#fb7185',
+  bgTop: '#02040a',
+  bgMid: '#060c1f',
+  bgBottom: '#0a142d',
+  playfieldTop: 'rgba(5, 11, 26, 0.78)',
+  playfieldBottom: 'rgba(2, 6, 16, 0.90)',
+
+  cyan: '#22d3ee',
+  cyanBright: '#a5f3fc',
+  gold: '#fbbf24',
+  goldBright: '#fde68a',
+
+  amber: '#f59e0b',
+  danger: '#ef4444',
+  dangerBright: '#fb7185',
+  debrisCore: '#200a10',
+
+  playerHull: '#dbeafe',
+  playerPlate: '#0f172a',
 });
+
+const STAR_TINTS = Object.freeze(['#f8fafc', '#e2e8f0', '#cffafe', '#fef3c7']);
 
 /** @param {number} a @param {number} b @param {number} t */
 function lerp(a, b, t) {
@@ -61,26 +78,23 @@ export class Renderer {
     /** @type {CanvasRenderingContext2D} */
     this.ctx = ctx;
 
-    // Logical world coordinate bounds used across simulation and rendering.
     this.worldWidth = WORLD.width;
     this.worldHeight = WORLD.height;
 
-    // Full-viewport CSS metrics & backing-store DPR.
     this.width = 0;
     this.height = 0;
     this.dpr = 1;
 
-    // Centered orbital playfield rect in viewport CSS pixels.
     this.playfield = {
       x: 0,
       y: 0,
       width: WORLD.width,
       height: WORLD.height,
       scale: 1,
-      radius: 20,
+      radius: 14,
     };
 
-    /** @type {Array<{x: number, y: number, r: number, speed: number, alpha: number, phase: number}>} */
+    /** @type {Array<{x: number, y: number, r: number, speed: number, alpha: number, phase: number, layer: number, color: string}>} */
     this.stars = [];
 
     /** @type {MediaQueryList | null} */
@@ -96,7 +110,6 @@ export class Renderer {
   /**
    * Resize backing store to match full viewport * devicePixelRatio (capped at 2)
    * and recompute the centered orbital playfield frame.
-   * @returns {{ width: number, height: number, dpr: number, playfield: typeof this.playfield }}
    */
   resize() {
     const parent = this.canvas.parentElement;
@@ -125,8 +138,7 @@ export class Renderer {
   }
 
   /**
-   * Watch for live devicePixelRatio changes (e.g., moving window between displays
-   * or changing browser zoom) and invoke callback after resizing.
+   * Watch for live devicePixelRatio changes (monitor switch or zoom).
    * @param {() => void} onChange
    */
   watchDpr(onChange) {
@@ -168,11 +180,7 @@ export class Renderer {
     this._onDprChange = null;
   }
 
-  /**
-   * Compute centered orbital playfield transform with safe margins for HUD/status bar.
-   * Preserves exact logical aspect ratio so physics & typing timers match on every screen.
-   * @private
-   */
+  /** @private */
   _computePlayfieldLayout() {
     const isNarrow = this.width < 640;
     const sidePad = isNarrow ? 12 : 28;
@@ -194,13 +202,12 @@ export class Renderer {
       width: pfW,
       height: pfH,
       scale,
-      radius: Math.max(12, Math.round(22 * Math.min(1.15, scale))),
+      radius: Math.max(10, Math.round(14 * Math.min(1.15, scale))),
     };
   }
 
   /**
-   * Convert viewport client coordinates (mouse / touch) into logical world coordinates
-   * inside the centered orbital playfield.
+   * Convert viewport client coordinates (mouse / touch) into logical world coordinates.
    * @param {number} clientX
    * @param {number} clientY
    * @returns {{ x: number, y: number, inside: boolean }}
@@ -216,24 +223,35 @@ export class Renderer {
     return { x, y, inside };
   }
 
-  /** Populate a full-viewport parallax starfield proportional to viewport area. */
+  /** Populate a 3-layer parallax starfield with subtle cool/warm star tints. */
   _seedStarfield() {
-    const count = Math.min(220, Math.max(70, Math.floor((this.width * this.height) / 8500)));
+    const count = Math.min(240, Math.max(84, Math.floor((this.width * this.height) / 7600)));
     this.stars = Array.from({ length: count }, (_, i) => {
-      const layer = (i % 3) + 1;
+      const layer = (i % 3) + 1; // 1 = far dust, 2 = mid, 3 = near bright glint
+      const tintRoll = Math.random();
+      const color =
+        tintRoll < 0.62
+          ? STAR_TINTS[0]
+          : tintRoll < 0.78
+            ? STAR_TINTS[1]
+            : tintRoll < 0.9
+              ? STAR_TINTS[2]
+              : STAR_TINTS[3];
       return {
         x: Math.random() * this.width,
         y: Math.random() * this.height,
-        r: 0.65 + layer * 0.5,
-        speed: 10 + layer * 16,
-        alpha: 0.22 + layer * 0.2,
+        r: layer === 1 ? 0.65 : layer === 2 ? 1.05 : 1.55,
+        speed: layer === 1 ? 8 : layer === 2 ? 20 : 38,
+        alpha: layer === 1 ? 0.3 : layer === 2 ? 0.52 : 0.78,
         phase: Math.random() * Math.PI * 2,
+        layer,
+        color,
       };
     });
   }
 
   /**
-   * Advance ambient background star drift (runs on fixed timestep in engine).
+   * Advance vertical parallax star drift (called on fixed timestep).
    * @param {number} dt Seconds elapsed
    * @param {number} [speedMultiplier=1]
    */
@@ -249,84 +267,109 @@ export class Renderer {
 
   /**
    * Draw one full frame from the current engine state snapshot.
-   * Uses `alpha` in [0, 1) to interpolate positions smoothly between fixed ticks.
    * @param {Object} state
    * @param {number} [alpha=1]
    */
   render(state, alpha = 1) {
     const { ctx, width, height, playfield } = this;
-    const accent = state.levelConfig?.accentColor || PALETTE.playerTrim;
+    const accent = state.levelConfig?.accentColor || PALETTE.cyan;
     const t = Math.max(0, Math.min(1, alpha));
+    const px = lerp(state.player.prevX ?? state.player.x, state.player.x, t);
+    const parallaxX = (px / this.worldWidth - 0.5) * -1; // Subtle opposing star shift.
 
-    // Re-assert DPR transform cleanly in case of external context mutations.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 1. Full-viewport deep-space backdrop and outer orbital rings.
-    this._drawViewportBackdrop(ctx, width, height, accent, state.time);
+    // 1. Deep space backdrop + 3-layer parallax starfield + outer orbital rings.
+    this._drawViewportBackdrop(ctx, width, height, accent, state.time, parallaxX);
 
-    // 2. Outer plate / glass backdrop for centered orbital playfield.
+    // 2. Centered orbital playfield glass plate.
     this._drawPlayfieldBackdrop(ctx, playfield, accent, state.time);
 
-    // 3. World-space gameplay clipped cleanly inside the orbital playfield frame.
+    // 3. Clipped world-space orbital grid & game entities.
     ctx.save();
     roundedRectPath(ctx, playfield.x, playfield.y, playfield.width, playfield.height, playfield.radius);
     ctx.clip();
     ctx.translate(playfield.x, playfield.y);
     ctx.scale(playfield.scale, playfield.scale);
 
-    this._drawPlayfieldGrid(ctx, accent, state.time);
-    this._drawOrbitalTrack(ctx, state.player.y, accent);
-    this._drawEntities(ctx, state.entities, t);
+    this._drawOrbitalGrid(ctx, accent, state.time, state.level);
+    this._drawOrbitalTrack(ctx, state.player.y, px, accent);
+    this._drawIncomingWarnings(ctx, state.entities, state.time);
+    this._drawEntities(ctx, state.entities, t, state.time);
     this._drawPlayer(ctx, state.player, accent, state.time, t);
     this._drawParticles(ctx, state.particles, t);
+    this._drawPopups(ctx, state.popups, t);
 
     ctx.restore();
 
-    // 4. Crisp outer frame stroke & orbital corner reticles drawn on top in CSS pixels.
-    this._drawPlayfieldFrame(ctx, playfield, accent);
+    // 4. Razor-sharp orbital frame border, corner reticles, and tiny telemetry label.
+    this._drawPlayfieldFrame(ctx, playfield, accent, state.levelConfig);
   }
 
   /** @private */
-  _drawViewportBackdrop(ctx, width, height, accent, time) {
+  _drawViewportBackdrop(ctx, width, height, accent, time, parallaxX) {
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, PALETTE.bgTop);
+    grad.addColorStop(0.55, PALETTE.bgMid);
     grad.addColorStop(1, PALETTE.bgBottom);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
     const cx = width * 0.5;
     const cy = height * 0.5;
-    const outerR = Math.max(width, height) * 0.6;
 
-    // Subtle cosmic nebula glow tuned to the current level accent.
-    const glow = ctx.createRadialGradient(cx, cy * 0.85, 16, cx, cy * 0.85, outerR);
-    glow.addColorStop(0, `${accent}18`);
-    glow.addColorStop(0.5, `${accent}07`);
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
+    // Restrained dual-tone deep-space nebula glow (cyan + faint gold).
+    const cyanGlow = ctx.createRadialGradient(cx * 0.72, cy * 0.65, 16, cx * 0.72, cy * 0.65, Math.max(width, height) * 0.5);
+    cyanGlow.addColorStop(0, 'rgba(34, 211, 238, 0.08)');
+    cyanGlow.addColorStop(1, 'transparent');
+    ctx.fillStyle = cyanGlow;
     ctx.fillRect(0, 0, width, height);
 
-    // Faint ambient orbital rings spanning the outer viewport.
+    const goldGlow = ctx.createRadialGradient(cx * 1.32, cy * 1.15, 12, cx * 1.32, cy * 1.15, Math.max(width, height) * 0.42);
+    goldGlow.addColorStop(0, 'rgba(251, 191, 36, 0.045)');
+    goldGlow.addColorStop(1, 'transparent');
+    ctx.fillStyle = goldGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle outer orbital rings framing the sector in full-viewport space.
     ctx.save();
-    ctx.strokeStyle = `${accent}14`;
     ctx.lineWidth = 1;
-    const ringBase = Math.min(this.playfield.width, this.playfield.height) * 0.62;
+    const ringBase = Math.min(this.playfield.width, this.playfield.height) * 0.66;
     for (let i = 0; i < 3; i++) {
-      const r = ringBase + i * 85;
+      ctx.strokeStyle = i === 1 ? 'rgba(251, 191, 36, 0.055)' : `${accent}12`;
+      ctx.setLineDash(i === 2 ? [4, 10] : []);
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.arc(cx, cy, ringBase + i * 92, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
     ctx.restore();
 
-    // Twinkling full-viewport parallax stars.
+    // 3-layer parallax starfield with gentle horizontal response to player position.
     for (const star of this.stars) {
-      const twinkle = 0.72 + 0.28 * Math.sin(time * 2.2 + star.phase);
+      const twinkle = 0.76 + 0.24 * Math.sin(time * (1.6 + star.layer * 0.6) + star.phase);
+      const shift = parallaxX * star.layer * 14;
+      let sx = (star.x + shift) % width;
+      if (sx < 0) sx += width;
+
       ctx.globalAlpha = star.alpha * twinkle;
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = star.color;
       ctx.beginPath();
-      ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+      ctx.arc(sx, star.y, star.r, 0, Math.PI * 2);
       ctx.fill();
+
+      // Tiny crisp cross glint on select foreground stars.
+      if (star.layer === 3 && twinkle > 0.94) {
+        const arm = star.r * 3.1;
+        ctx.strokeStyle = star.color;
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(sx - arm, star.y);
+        ctx.lineTo(sx + arm, star.y);
+        ctx.moveTo(sx, star.y - arm);
+        ctx.lineTo(sx, star.y + arm);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -334,9 +377,8 @@ export class Renderer {
   /** @private */
   _drawPlayfieldBackdrop(ctx, pf, accent, time) {
     ctx.save();
-    // Soft outer halo shadow around the centered playfield.
-    ctx.shadowColor = `${accent}26`;
-    ctx.shadowBlur = 36;
+    ctx.shadowColor = `${accent}20`;
+    ctx.shadowBlur = 34;
     roundedRectPath(ctx, pf.x, pf.y, pf.width, pf.height, pf.radius);
     const fill = ctx.createLinearGradient(pf.x, pf.y, pf.x, pf.y + pf.height);
     fill.addColorStop(0, PALETTE.playfieldTop);
@@ -345,18 +387,19 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
 
-    // Subtle pulsing horizon glow inside bottom edge.
-    const pulse = 0.85 + 0.15 * Math.sin(time * 1.6);
+    // Very subtle bottom orbital horizon sheen.
+    const pulse = 0.88 + 0.12 * Math.sin(time * 1.4);
     const horizon = ctx.createRadialGradient(
       pf.x + pf.width * 0.5,
-      pf.y + pf.height * 0.96,
+      pf.y + pf.height * 0.98,
       8,
       pf.x + pf.width * 0.5,
-      pf.y + pf.height * 0.96,
-      pf.width * 0.55 * pulse,
+      pf.y + pf.height * 0.98,
+      pf.width * 0.5 * pulse,
     );
-    horizon.addColorStop(0, `${accent}1e`);
+    horizon.addColorStop(0, `${accent}18`);
     horizon.addColorStop(1, 'transparent');
+
     ctx.save();
     roundedRectPath(ctx, pf.x, pf.y, pf.width, pf.height, pf.radius);
     ctx.clip();
@@ -365,72 +408,153 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** @private — subtle coordinate arcs & latitude lines inside world space */
-  _drawPlayfieldGrid(ctx, accent, time) {
+  /** @private — crisp thin orbital grid lines & monospace sector ticks */
+  _drawOrbitalGrid(ctx, accent, time, level) {
     const w = this.worldWidth;
     const h = this.worldHeight;
 
     ctx.save();
-    ctx.strokeStyle = `${accent}12`;
+
+    // Fine rectangular telemetry grid (very low alpha for crisp readability).
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.055)';
+    ctx.lineWidth = 0.8;
+    for (let x = 80; x < w; x += 80) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+      ctx.stroke();
+    }
+    for (let y = 80; y < h; y += 80) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+
+    // Stronger primary meridian crosshairs.
+    ctx.strokeStyle = `${accent}14`;
     ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 + 0.5, 0);
+    ctx.lineTo(w / 2 + 0.5, h);
+    ctx.moveTo(0, h / 2 + 0.5);
+    ctx.lineTo(w, h / 2 + 0.5);
+    ctx.stroke();
 
-    // Subtle concentric orbital arcs centered below the horizon.
-    const arcCenterY = h * 1.65;
-    for (let i = 1; i <= 4; i++) {
+    // Thin concentric orbital arcs centered below the horizon.
+    const arcCenterY = h * 1.62;
+    for (let i = 1; i <= 5; i++) {
+      ctx.strokeStyle = i === 3 ? 'rgba(251, 191, 36, 0.09)' : `${accent}16`;
+      ctx.lineWidth = i === 3 ? 1 : 0.8;
       ctx.beginPath();
-      ctx.arc(w / 2, arcCenterY, h * 0.72 + i * 115, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(w / 2, arcCenterY, h * 0.66 + i * 104, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
     }
 
-    // Light vertical meridian guides.
-    ctx.strokeStyle = `${accent}0a`;
-    for (let x = 160; x < w; x += 160) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-
-    // Subtle drifting scanline accent at very low opacity.
-    const scanY = ((time * 28) % (h + 80)) - 40;
-    const scanGrad = ctx.createLinearGradient(0, scanY - 24, 0, scanY + 24);
+    // Subtle radar sweep band moving gently downward.
+    const scanY = ((time * 24) % (h + 90)) - 45;
+    const scanGrad = ctx.createLinearGradient(0, scanY - 26, 0, scanY + 26);
     scanGrad.addColorStop(0, 'transparent');
-    scanGrad.addColorStop(0.5, `${accent}0d`);
+    scanGrad.addColorStop(0.5, `${accent}0a`);
     scanGrad.addColorStop(1, 'transparent');
     ctx.fillStyle = scanGrad;
-    ctx.fillRect(0, scanY - 24, w, 48);
+    ctx.fillRect(0, scanY - 26, w, 52);
+
+    // Subtle monospace coordinate ticks along left/top margins.
+    ctx.fillStyle = 'rgba(124, 147, 173, 0.42)';
+    ctx.font = `600 10px ${MONO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let x = 160; x < w; x += 160) {
+      ctx.fillText(String(x).padStart(3, '0'), x, 8);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let y = 160; y < h - 80; y += 160) {
+      ctx.fillText(`Y${y}`, 10, y);
+    }
+
+    // Faint centered watermark tag inside deep background.
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.065)';
+    ctx.font = `700 11px ${MONO_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`SEC-0${level ?? 1} // ORBITAL GRID`, w - 12, 8);
 
     ctx.restore();
   }
 
-  /** @private — visual orbital rail under the catcher craft */
-  _drawOrbitalTrack(ctx, playerY, accent) {
-    const margin = 48;
+  /** @private — thin orbital rail under catcher with live X marker */
+  _drawOrbitalTrack(ctx, playerY, playerX, accent) {
+    const margin = 44;
+    const railY = playerY + 14;
+
     ctx.save();
-    ctx.strokeStyle = `${accent}33`;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 8]);
+    ctx.strokeStyle = `${accent}36`;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 7]);
     ctx.beginPath();
-    ctx.moveTo(margin, playerY + 12);
-    ctx.lineTo(this.worldWidth - margin, playerY + 12);
+    ctx.moveTo(margin, railY);
+    ctx.lineTo(this.worldWidth - margin, railY);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Endcap ticks
-    ctx.strokeStyle = `${accent}66`;
+    // Active highlight segment under catcher.
+    ctx.strokeStyle = `${accent}bb`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(margin, playerY + 6);
-    ctx.lineTo(margin, playerY + 18);
-    ctx.moveTo(this.worldWidth - margin, playerY + 6);
-    ctx.lineTo(this.worldWidth - margin, playerY + 18);
+    ctx.moveTo(Math.max(margin, playerX - 54), railY);
+    ctx.lineTo(Math.min(this.worldWidth - margin, playerX + 54), railY);
     ctx.stroke();
+
+    // Endcap brackets.
+    ctx.strokeStyle = `${PALETTE.gold}77`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(margin, railY - 6);
+    ctx.lineTo(margin, railY + 6);
+    ctx.moveTo(this.worldWidth - margin, railY - 6);
+    ctx.lineTo(this.worldWidth - margin, railY + 6);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /** @private — warning amber/red chevrons at top edge for incoming debris */
+  _drawIncomingWarnings(ctx, entities, time) {
+    if (!entities || entities.length === 0) return;
+
+    const pulse = 0.55 + 0.45 * Math.sin(time * 18);
+    ctx.save();
+    for (const entity of entities) {
+      if (entity.kind !== 'hazard' || entity.y > 22) continue;
+
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = PALETTE.amber;
+      ctx.fillStyle = PALETTE.danger;
+      ctx.lineWidth = 1.6;
+
+      ctx.beginPath();
+      ctx.moveTo(entity.x, 30);
+      ctx.lineTo(entity.x - 9, 14);
+      ctx.lineTo(entity.x + 9, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 10px ${MONO_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', entity.x, 20);
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
   /** @private */
-  _drawPlayfieldFrame(ctx, pf, accent) {
-    // Crisp half-pixel aligned border for sharp lines at 1x and Retina DPR.
+  _drawPlayfieldFrame(ctx, pf, accent, levelConfig) {
     const x = pf.x + 0.5;
     const y = pf.y + 0.5;
     const w = pf.width - 1;
@@ -438,25 +562,27 @@ export class Renderer {
 
     ctx.save();
     roundedRectPath(ctx, x, y, w, h, pf.radius);
-    ctx.strokeStyle = `${accent}52`;
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = `${accent}4c`;
+    ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Corner reticle brackets framing the orbital sector.
-    const tick = Math.min(20, Math.round(pf.radius * 0.95));
+    // Corner reticle brackets (cyan + gold micro-accents).
+    const tick = Math.min(22, Math.round(pf.radius * 1.4));
     const inset = 6;
-    ctx.strokeStyle = `${accent}bb`;
     ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'square';
 
     const corners = [
-      [pf.x - inset, pf.y - inset, 1, 1],
-      [pf.x + pf.width + inset, pf.y - inset, -1, 1],
-      [pf.x - inset, pf.y + pf.height + inset, 1, -1],
-      [pf.x + pf.width + inset, pf.y + pf.height + inset, -1, -1],
+      [pf.x - inset, pf.y - inset, 1, 1, PALETTE.cyan],
+      [pf.x + pf.width + inset, pf.y - inset, -1, 1, PALETTE.gold],
+      [pf.x - inset, pf.y + pf.height + inset, 1, -1, PALETTE.gold],
+      [pf.x + pf.width + inset, pf.y + pf.height + inset, -1, -1, PALETTE.cyan],
     ];
 
-    for (const [cx, cy, dx, dy] of corners) {
+    for (const [cx, cy, dx, dy, color] of corners) {
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.moveTo(cx + dx * tick, cy);
       ctx.lineTo(cx, cy);
@@ -464,11 +590,21 @@ export class Renderer {
       ctx.stroke();
     }
 
+    // Crisp outer monospace tag above bottom-left corner if room allows.
+    ctx.shadowBlur = 0;
+    if (pf.width > 340 && levelConfig?.name) {
+      ctx.fillStyle = 'rgba(165, 243, 252, 0.45)';
+      ctx.font = `600 10px ${MONO_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`SECTOR // ${String(levelConfig.name).toUpperCase()}`, pf.x + 10, pf.y + pf.height + 8);
+    }
+
     ctx.restore();
   }
 
   /** @private */
-  _drawEntities(ctx, entities, alpha) {
+  _drawEntities(ctx, entities, alpha, time) {
     if (!entities || entities.length === 0) return;
 
     for (const entity of entities) {
@@ -478,30 +614,43 @@ export class Renderer {
 
       ctx.save();
       ctx.translate(ex, ey);
-      ctx.rotate(erot);
 
       if (entity.kind === 'star') {
-        this._drawStarShape(ctx, entity.radius, PALETTE.star);
+        this._drawGoldStarToken(ctx, entity.radius, erot, time);
       } else if (entity.kind === 'comet') {
-        this._drawComet(ctx, entity.radius, PALETTE.comet);
+        this._drawCyanCometToken(ctx, entity.radius, time);
       } else {
-        this._drawHazard(ctx, entity.radius, PALETTE.hazard);
+        this._drawDebrisToken(ctx, entity.radius, erot, time);
       }
 
       ctx.restore();
     }
   }
 
-  /** @private */
-  _drawStarShape(ctx, r, color) {
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 12;
+  /** @private — glowing gold valuable star asset */
+  _drawGoldStarToken(ctx, r, rotation, time) {
+    const pulse = 0.85 + 0.15 * Math.sin(time * 5 + rotation);
+
+    // Soft gold outer ring
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.36)';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    const spikes = 5;
+    ctx.arc(0, 0, r * 1.28 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.rotate(rotation);
+
+    // Radiant star silhouette
+    ctx.fillStyle = PALETTE.gold;
+    ctx.shadowColor = PALETTE.gold;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    const spikes = 4;
     for (let i = 0; i < spikes * 2; i++) {
-      const rad = i % 2 === 0 ? r : r * 0.45;
-      const angle = (i * Math.PI) / spikes - Math.PI / 2;
+      const rad = i % 2 === 0 ? r * 1.05 : r * 0.4;
+      const angle = (i * Math.PI) / spikes;
       const x = Math.cos(angle) * rad;
       const y = Math.sin(angle) * rad;
       if (i === 0) ctx.moveTo(x, y);
@@ -509,41 +658,92 @@ export class Renderer {
     }
     ctx.closePath();
     ctx.fill();
+
+    // Bright inner core
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = PALETTE.goldBright;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  /** @private */
-  _drawComet(ctx, r, color) {
-    const tail = ctx.createLinearGradient(0, -r * 2.6, 0, 0);
+  /** @private — glowing cyan high-value comet asset */
+  _drawCyanCometToken(ctx, r, time) {
+    const tailLen = r * (3.1 + 0.35 * Math.sin(time * 9));
+
+    // Luminous cyan plasma wake
+    const tail = ctx.createLinearGradient(0, -tailLen, 0, r * 0.2);
     tail.addColorStop(0, 'transparent');
-    tail.addColorStop(1, `${color}99`);
+    tail.addColorStop(0.65, 'rgba(34, 211, 238, 0.32)');
+    tail.addColorStop(1, 'rgba(165, 243, 252, 0.85)');
     ctx.fillStyle = tail;
     ctx.beginPath();
-    ctx.moveTo(-r * 0.65, 0);
-    ctx.lineTo(0, -r * 2.6);
-    ctx.lineTo(r * 0.65, 0);
+    ctx.moveTo(-r * 0.68, 0);
+    ctx.lineTo(0, -tailLen);
+    ctx.lineTo(r * 0.68, 0);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 14;
+    // Thin orbital diamond frame
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.6)';
+    ctx.lineWidth = 1.4;
+    ctx.shadowColor = PALETTE.cyan;
+    ctx.shadowBlur = 12;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+    ctx.moveTo(0, -r * 1.2);
+    ctx.lineTo(r * 1.15, 0);
+    ctx.lineTo(0, r * 1.2);
+    ctx.lineTo(-r * 1.15, 0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    // Glowing cyan core
+    ctx.fillStyle = PALETTE.cyan;
+    ctx.shadowColor = PALETTE.cyan;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = PALETTE.cyanBright;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  /** @private */
-  _drawHazard(ctx, r, color) {
-    ctx.fillStyle = '#3b1523';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 10;
+  /** @private — warning amber / red debris token */
+  _drawDebrisToken(ctx, r, rotation, time) {
+    const pulse = 0.55 + 0.45 * Math.sin(time * 12 + rotation);
+
+    // Pulsing warning ring (amber/red dashed halo)
+    ctx.save();
+    ctx.rotate(-time * 1.5);
+    ctx.strokeStyle = pulse > 0.78 ? PALETTE.danger : PALETTE.amber;
+    ctx.globalAlpha = 0.45 + pulse * 0.4;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    ctx.rotate(rotation);
+
+    // Jagged dark-iron debris core with warning red/amber border
+    ctx.fillStyle = PALETTE.debrisCore;
+    ctx.strokeStyle = PALETTE.danger;
+    ctx.lineWidth = 2.2;
+    ctx.shadowColor = PALETTE.danger;
+    ctx.shadowBlur = 12;
     ctx.beginPath();
     const sides = 7;
     for (let i = 0; i < sides; i++) {
       const angle = (i / sides) * Math.PI * 2;
-      const wobble = i % 2 === 0 ? 1 : 0.78;
+      const wobble = i % 2 === 0 ? 1.04 : 0.74;
       const x = Math.cos(angle) * r * wobble;
       const y = Math.sin(angle) * r * wobble;
       if (i === 0) ctx.moveTo(x, y);
@@ -552,52 +752,90 @@ export class Renderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Inner amber warning X emblem
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = PALETTE.amber;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    const xArm = r * 0.34;
+    ctx.beginPath();
+    ctx.moveTo(-xArm, -xArm);
+    ctx.lineTo(xArm, xArm);
+    ctx.moveTo(xArm, -xArm);
+    ctx.lineTo(-xArm, xArm);
+    ctx.stroke();
   }
 
-  /** @private */
+  /** @private — sleek deep-space catcher craft */
   _drawPlayer(ctx, player, accent, time, alpha) {
     const halfW = player.width / 2;
     const halfH = player.height / 2;
     const px = lerp(player.prevX ?? player.x, player.x, alpha);
     const py = lerp(player.prevY ?? player.y, player.y, alpha);
-    const tilt = Math.max(-0.18, Math.min(0.18, player.vx * 0.0003));
+    const tilt = Math.max(-0.16, Math.min(0.16, player.vx * 0.00028));
 
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(tilt);
 
-    // Thruster glow
-    const pulse = 0.8 + 0.2 * Math.sin(time * 24);
-    const thrust = ctx.createRadialGradient(0, halfH + 4, 2, 0, halfH + 8, halfW * 0.65 * pulse);
-    thrust.addColorStop(0, `${accent}cc`);
-    thrust.addColorStop(1, 'transparent');
-    ctx.fillStyle = thrust;
-    ctx.beginPath();
-    ctx.arc(0, halfH + 8, halfW * 0.65 * pulse, 0, Math.PI * 2);
-    ctx.fill();
+    // Dual thruster plumes
+    const pulse = 0.8 + 0.2 * Math.sin(time * 28);
+    for (const offset of [-halfW * 0.38, halfW * 0.38]) {
+      const thrust = ctx.createRadialGradient(offset, halfH + 3, 1, offset, halfH + 7, 16 * pulse);
+      thrust.addColorStop(0, PALETTE.cyanBright);
+      thrust.addColorStop(0.45, `${accent}aa`);
+      thrust.addColorStop(1, 'transparent');
+      ctx.fillStyle = thrust;
+      ctx.beginPath();
+      ctx.arc(offset, halfH + 7, 16 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Catcher cradle / hull
-    ctx.fillStyle = PALETTE.playerBody;
+    // Outer hull chassis
+    ctx.fillStyle = PALETTE.playerPlate;
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-halfW, -halfH * 0.6);
-    ctx.quadraticCurveTo(0, halfH * 0.4, halfW, -halfH * 0.6);
+    ctx.moveTo(-halfW, -halfH * 0.62);
+    ctx.quadraticCurveTo(0, halfH * 0.32, halfW, -halfH * 0.62);
     ctx.lineTo(halfW * 0.72, halfH);
     ctx.lineTo(-halfW * 0.72, halfH);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Glowing catcher rim
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 3;
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 12;
+    // Inner bright metallic trim
+    ctx.fillStyle = PALETTE.playerHull;
+    ctx.globalAlpha = 0.18;
     ctx.beginPath();
-    ctx.moveTo(-halfW * 0.92, -halfH * 0.52);
-    ctx.quadraticCurveTo(0, halfH * 0.25, halfW * 0.92, -halfH * 0.52);
+    ctx.moveTo(-halfW * 0.68, halfH * 0.35);
+    ctx.lineTo(halfW * 0.68, halfH * 0.35);
+    ctx.lineTo(halfW * 0.54, halfH * 0.78);
+    ctx.lineTo(-halfW * 0.54, halfH * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Glowing cyan catcher rim
+    ctx.strokeStyle = PALETTE.cyanBright;
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(-halfW * 0.94, -halfH * 0.55);
+    ctx.quadraticCurveTo(0, halfH * 0.2, halfW * 0.94, -halfH * 0.55);
     ctx.stroke();
+
+    // Gold wing tip pips & center beacon
+    ctx.shadowColor = PALETTE.gold;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = PALETTE.gold;
+    ctx.beginPath();
+    ctx.arc(0, halfH * 0.48, 2.8, 0, Math.PI * 2);
+    ctx.arc(-halfW * 0.94, -halfH * 0.55, 2.4, 0, Math.PI * 2);
+    ctx.arc(halfW * 0.94, -halfH * 0.55, 2.4, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -609,12 +847,42 @@ export class Renderer {
     for (const p of particles) {
       const px = lerp(p.prevX ?? p.x, p.x, alpha);
       const py = lerp(p.prevY ?? p.y, p.y, alpha);
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      const ratio = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = ratio;
       ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 6;
       ctx.beginPath();
-      ctx.arc(px, py, p.size, 0, Math.PI * 2);
+      ctx.arc(px, py, p.size * (0.45 + ratio * 0.55), 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
+  }
+
+  /** @private — crisp monospace floating score / warning callouts */
+  _drawPopups(ctx, popups, alpha) {
+    if (!popups || popups.length === 0) return;
+
+    ctx.save();
+    ctx.font = `700 14px ${MONO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const pop of popups) {
+      const px = lerp(pop.prevX ?? pop.x, pop.x, alpha);
+      const py = lerp(pop.prevY ?? pop.y, pop.y, alpha);
+      const ratio = Math.max(0, pop.life / pop.maxLife);
+
+      ctx.globalAlpha = ratio;
+      ctx.shadowColor = pop.color;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, px, py);
+    }
+
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 }

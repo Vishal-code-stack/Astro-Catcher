@@ -31,7 +31,7 @@ export const LEVELS = Object.freeze([
     fallSpeedMin: 135,
     fallSpeedMax: 215,
     weights: { star: 0.7, comet: 0.15, hazard: 0.15 },
-    accentColor: '#38bdf8',
+    accentColor: '#22d3ee',
   },
   {
     level: 2,
@@ -42,7 +42,7 @@ export const LEVELS = Object.freeze([
     fallSpeedMin: 170,
     fallSpeedMax: 265,
     weights: { star: 0.58, comet: 0.2, hazard: 0.22 },
-    accentColor: '#818cf8',
+    accentColor: '#38bdf8',
   },
   {
     level: 3,
@@ -85,7 +85,7 @@ export function getLevelConfig(levelNumber) {
       comet: last.weights.comet,
       hazard: Math.min(0.4, last.weights.hazard + extra * 0.02),
     },
-    accentColor: extra % 2 === 0 ? '#34d399' : '#f472b6',
+    accentColor: extra % 2 === 0 ? '#22d3ee' : '#fbbf24',
   };
 }
 

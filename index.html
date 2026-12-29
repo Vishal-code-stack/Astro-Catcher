@@ -65,21 +65,40 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 2 &bull; Orbital Canvas &amp; Fixed Loop</p>
-        <h1 id="title-heading" class="game-title">Astro Catcher</h1>
+        <p class="eyebrow">Phase 3 &bull; Deep Space Arcade</p>
+        <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
-          Pilot your orbital catcher across the starfield. Catch falling cosmic objects and dodge hazards.
+          Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
         </p>
+
+        <div class="token-legend" aria-label="Object legend">
+          <div class="legend-chip legend-gold">
+            <span class="legend-dot" aria-hidden="true"></span>
+            <span class="legend-name">STAR</span>
+            <span class="legend-val">+10</span>
+          </div>
+          <div class="legend-chip legend-cyan">
+            <span class="legend-dot" aria-hidden="true"></span>
+            <span class="legend-name">COMET</span>
+            <span class="legend-val">+25</span>
+          </div>
+          <div class="legend-chip legend-danger">
+            <span class="legend-dot" aria-hidden="true"></span>
+            <span class="legend-name">DEBRIS</span>
+            <span class="legend-val">-1</span>
+          </div>
+        </div>
+
         <div class="button-row">
-          <button id="btn-start" class="btn btn-primary" type="button">Start Game</button>
+          <button id="btn-start" class="btn btn-primary" type="button">Launch Mission</button>
           <button id="btn-menu-mute" class="btn btn-secondary" type="button" aria-pressed="false">
             Sound: On
           </button>
         </div>
         <p class="controls-hint">
-          Move: <kbd>A</kbd>/<kbd>D</kbd>, <kbd>&larr;</kbd>/<kbd>&rarr;</kbd>, mouse, or touch
-          &bull; Pause: <kbd>P</kbd>/<kbd>Esc</kbd>
-          &bull; Audio: <kbd>M</kbd>
+          MOVE <kbd>A</kbd>/<kbd>D</kbd> <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> POINTER
+          &bull; PAUSE <kbd>P</kbd>/<kbd>ESC</kbd>
+          &bull; AUDIO <kbd>M</kbd>
         </p>
       </div>
     </section>

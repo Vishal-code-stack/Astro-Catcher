@@ -96,6 +96,7 @@ export class GameEngine {
       },
       entities: [],
       particles: [],
+      popups: [],
     };
   }
 
@@ -269,6 +270,7 @@ export class GameEngine {
     this.clearTimers();
     this.state.entities = [];
     this.state.particles = [];
+    this.state.popups = [];
     this.input.pointerX = null;
     this.resetClock();
     this._setPhase(GameState.MENU);
@@ -296,6 +298,7 @@ export class GameEngine {
     this.clearTimers();
     this.state.entities = [];
     this.state.particles = [];
+    this.state.popups = [];
     this.spawnTimer = 0.45;
     this.input.pointerX = null;
     this.state.player.x = WORLD.width / 2;
@@ -336,6 +339,11 @@ export class GameEngine {
       part.prevX = part.x;
       part.prevY = part.y;
     }
+
+    for (const pop of this.state.popups) {
+      pop.prevX = pop.x;
+      pop.prevY = pop.y;
+    }
   }
 
   /** @private — advance simulation by exactly one fixed timestep (`FIXED_DT`) */
@@ -348,6 +356,7 @@ export class GameEngine {
     this.renderer.updateBackground(dt, bgSpeed);
 
     this._updateParticles(dt);
+    this._updatePopups(dt);
 
     if (this.state.phase !== GameState.PLAYING) {
       // Gently glide catcher back to center on non-playing screens.
@@ -481,7 +490,9 @@ export class GameEngine {
     if (entity.kind === 'hazard') {
       this.state.lives = Math.max(0, this.state.lives - 1);
       this.audio.playHazard();
-      this._spawnBurst(entity.x, entity.y, '#fb7185', 14);
+      this._spawnBurst(entity.x, entity.y, '#ef4444', 10);
+      this._spawnBurst(entity.x, entity.y, '#f59e0b', 6);
+      this._spawnPopup(entity.x, entity.y - 12, 'BREACH -1', '#fb7185');
       this._emitHud();
 
       if (this.state.lives <= 0) {
@@ -495,10 +506,14 @@ export class GameEngine {
     this.state.score += entity.points;
     if (entity.kind === 'comet') {
       this.audio.playBonus();
-      this._spawnBurst(entity.x, entity.y, '#67e8f9', 12);
+      this._spawnBurst(entity.x, entity.y, '#22d3ee', 10);
+      this._spawnBurst(entity.x, entity.y, '#a5f3fc', 5);
+      this._spawnPopup(entity.x, entity.y - 10, `+${entity.points}`, '#a5f3fc');
     } else {
       this.audio.playCatch();
-      this._spawnBurst(entity.x, entity.y, '#fde047', 8);
+      this._spawnBurst(entity.x, entity.y, '#fbbf24', 8);
+      this._spawnBurst(entity.x, entity.y, '#fde68a', 4);
+      this._spawnPopup(entity.x, entity.y - 10, `+${entity.points}`, '#fde68a');
     }
 
     this._emitHud();
@@ -508,6 +523,36 @@ export class GameEngine {
       this._setPhase(GameState.LEVEL_COMPLETE);
       this.onStatus(`Sector ${this.state.level} cleared`);
     }
+  }
+
+  /** @private */
+  _spawnPopup(x, y, text, color) {
+    this.state.popups.push({
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      vy: -56,
+      text,
+      color,
+      life: 0.72,
+      maxLife: 0.72,
+    });
+  }
+
+  /** @private */
+  _updatePopups(dt) {
+    if (this.state.popups.length === 0) return;
+
+    const alive = [];
+    for (const pop of this.state.popups) {
+      pop.life -= dt;
+      if (pop.life <= 0) continue;
+      pop.y += pop.vy * dt;
+      pop.vy *= Math.pow(0.45, dt);
+      alive.push(pop);
+    }
+    this.state.popups = alive;
   }
 
   /** @private */
