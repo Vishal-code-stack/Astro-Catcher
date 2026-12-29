@@ -1,22 +1,50 @@
 /**
  * engine.js
- * Deterministic fixed-timestep simulation loop, delta-time clamping,
- * spiral-of-death safeguard, typing-timer scheduler, state machine,
- * and entity pipeline for Astro Catcher.
- *
- * Physics, spawn intervals, and typing timers all advance inside `_fixedStep(FIXED_DT)`
- * using WORLD coordinates so gameplay feels identical across 60Hz, 120Hz, and 144Hz displays.
+ * Strict finite state machine, deterministic fixed-timestep simulation loop,
+ * delta-time clamping, transition input locking, typing-timer scheduler,
+ * and entity pipeline for Astro Catcher (Phase 4).
  */
 
 import { getLevelConfig, pickSpawnKind } from './levels.js';
 import { WORLD } from './render.js';
 
+/** Strict game states covering the full two-sector mission flow. */
 export const GameState = Object.freeze({
-  MENU: 'menu',
-  PLAYING: 'playing',
-  PAUSED: 'paused',
-  LEVEL_COMPLETE: 'levelComplete',
-  GAMEOVER: 'gameover',
+  TITLE: 'TITLE',
+  L1_INTRO: 'L1_INTRO',
+  PLAYING_L1: 'PLAYING_L1',
+  L2_INTRO: 'L2_INTRO',
+  PLAYING_L2: 'PLAYING_L2',
+  PAUSED: 'PAUSED',
+  WIN: 'WIN',
+  LOSE: 'LOSE',
+});
+
+/** Exhaustive allowed transition table. Illegal transitions are rejected. */
+export const VALID_TRANSITIONS = Object.freeze({
+  [GameState.TITLE]: Object.freeze([GameState.L1_INTRO]),
+  [GameState.L1_INTRO]: Object.freeze([GameState.PLAYING_L1, GameState.TITLE]),
+  [GameState.PLAYING_L1]: Object.freeze([
+    GameState.PAUSED,
+    GameState.L2_INTRO,
+    GameState.LOSE,
+    GameState.TITLE,
+  ]),
+  [GameState.L2_INTRO]: Object.freeze([GameState.PLAYING_L2, GameState.TITLE]),
+  [GameState.PLAYING_L2]: Object.freeze([
+    GameState.PAUSED,
+    GameState.WIN,
+    GameState.LOSE,
+    GameState.TITLE,
+  ]),
+  [GameState.PAUSED]: Object.freeze([
+    GameState.PLAYING_L1,
+    GameState.PLAYING_L2,
+    GameState.L1_INTRO,
+    GameState.TITLE,
+  ]),
+  [GameState.WIN]: Object.freeze([GameState.L1_INTRO, GameState.TITLE]),
+  [GameState.LOSE]: Object.freeze([GameState.L1_INTRO, GameState.TITLE]),
 });
 
 /** Fixed simulation step: 60 Hz (16.6667 ms). */
@@ -28,6 +56,113 @@ export const MAX_FRAME_DT = 0.05;
 /** Spiral-of-death cap on fixed updates executed in a single rendered frame. */
 export const MAX_STEPS_PER_FRAME = 5;
 
+/** Transition lock durations (seconds) preventing accidental keystroke skips. */
+export const LOCK_DURATIONS = Object.freeze({
+  INTRO: 1.0,
+  RESULT: 0.75,
+  PAUSE: 0.18,
+  PLAY_START: 0.12,
+});
+
+/** @param {string} state */
+export function isPlayingState(state) {
+  return state === GameState.PLAYING_L1 || state === GameState.PLAYING_L2;
+}
+
+/** @param {string} state */
+export function isIntroState(state) {
+  return state === GameState.L1_INTRO || state === GameState.L2_INTRO;
+}
+
+/**
+ * Reusable strict finite state machine with atomic exit/entry hooks
+ * and re-entrancy protection.
+ */
+export class GameStateMachine {
+  /**
+   * @param {Object} options
+   * @param {string} options.initialState
+   * @param {Record<string, readonly string[]>} options.transitions
+   * @param {Record<string, { onEnter?: (ctx: Object) => void, onExit?: (ctx: Object) => void }>} [options.hooks={}]
+   * @param {(from: string, to: string) => void} [options.onInvalidTransition]
+   */
+  constructor({ initialState, transitions, hooks = {}, onInvalidTransition }) {
+    if (!transitions[initialState]) {
+      throw new Error(`Invalid initial state: ${initialState}`);
+    }
+
+    this._current = initialState;
+    this._transitions = transitions;
+    this._hooks = hooks;
+    this._onInvalid =
+      onInvalidTransition ||
+      ((from, to) => {
+        console.warn(`[FSM] Rejected illegal transition: ${from} -> ${to}`);
+      });
+
+    this._transitioning = false;
+    /** @type {Array<{ from: string, to: string }>} */
+    this.history = [];
+  }
+
+  get current() {
+    return this._current;
+  }
+
+  get isTransitioning() {
+    return this._transitioning;
+  }
+
+  /**
+   * Check whether moving from the current state to `nextState` is allowed.
+   * @param {string} nextState
+   * @returns {boolean}
+   */
+  canTransition(nextState) {
+    const allowed = this._transitions[this._current];
+    return Boolean(allowed && allowed.includes(nextState));
+  }
+
+  /**
+   * Atomically execute `onExit(current)`, switch state, and execute `onEnter(nextState)`.
+   * Rejects illegal transitions and re-entrant transitions mid-hook.
+   * @param {string} nextState
+   * @param {Object} [payload]
+   * @returns {boolean} True if transition succeeded
+   */
+  transition(nextState, payload = undefined) {
+    if (this._transitioning) {
+      this._onInvalid(this._current, nextState);
+      return false;
+    }
+
+    if (!this.canTransition(nextState)) {
+      this._onInvalid(this._current, nextState);
+      return false;
+    }
+
+    const from = this._current;
+    const ctx = { from, to: nextState, payload };
+
+    this._transitioning = true;
+    try {
+      this._hooks[from]?.onExit?.(ctx);
+      this._current = nextState;
+      this.history.push({ from, to: nextState });
+      if (this.history.length > 24) this.history.shift();
+      this._hooks[nextState]?.onEnter?.(ctx);
+      return true;
+    } finally {
+      this._transitioning = false;
+    }
+  }
+
+  /** Invoke the initial state's entry hook once during bootstrap. */
+  bootstrap() {
+    this._hooks[this._current]?.onEnter?.({ from: null, to: this._current, payload: undefined });
+  }
+}
+
 export class GameEngine {
   /**
    * @param {Object} options
@@ -37,14 +172,24 @@ export class GameEngine {
    * @param {(hud: Object) => void} [options.onHudChange]
    * @param {(text: string) => void} [options.onStatus]
    * @param {(metrics: Object) => void} [options.onTelemetry]
+   * @param {(lockInfo: { locked: boolean, remaining: number, duration: number, progress: number, phase: string }) => void} [options.onTransitionLock]
    */
-  constructor({ renderer, audio, onStateChange, onHudChange, onStatus, onTelemetry }) {
+  constructor({
+    renderer,
+    audio,
+    onStateChange,
+    onHudChange,
+    onStatus,
+    onTelemetry,
+    onTransitionLock,
+  }) {
     this.renderer = renderer;
     this.audio = audio;
     this.onStateChange = onStateChange || (() => {});
     this.onHudChange = onHudChange || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onTelemetry = onTelemetry || (() => {});
+    this.onTransitionLock = onTransitionLock || (() => {});
 
     this.rafId = 0;
     this.lastTimestamp = 0;
@@ -52,12 +197,15 @@ export class GameEngine {
     this.running = false;
     this.spawnTimer = 0;
 
-    // Deterministic timer scheduler advanced only by FIXED_DT (for typing prompts & wave events).
+    // Remembers which level was active before entering PAUSED.
+    /** @type {string | null} */
+    this._pausedFrom = null;
+
+    // Deterministic timer scheduler advanced strictly by FIXED_DT.
     this._nextTimerId = 1;
     /** @type {Array<{ id: number, remaining: number, callback: () => void, repeat: number | null }>} */
     this._timers = [];
 
-    // Smoothed frame-rate telemetry.
     this._telemetry = {
       frameCount: 0,
       tickCount: 0,
@@ -77,13 +225,16 @@ export class GameEngine {
     const startY = WORLD.height - 62;
 
     this.state = {
-      phase: GameState.MENU,
-      time: 0, // Monotonic simulation clock in seconds (fixed-step driven)
-      tick: 0, // Total fixed steps executed
+      phase: GameState.TITLE,
+      time: 0,
+      tick: 0,
       score: 0,
       lives: 3,
       level: 1,
       levelConfig: getLevelConfig(1),
+      inputLocked: true,
+      transitionLockDuration: 0,
+      transitionLockRemaining: 0,
       player: {
         x: startX,
         y: startY,
@@ -98,17 +249,233 @@ export class GameEngine {
       particles: [],
       popups: [],
     };
+
+    this._fsm = new GameStateMachine({
+      initialState: GameState.TITLE,
+      transitions: VALID_TRANSITIONS,
+      hooks: this._createStateHooks(),
+    });
   }
 
-  /** Start the fixed-timestep update loop and render cycle. */
+  /** Read-only view of the FSM transition history. */
+  get transitionHistory() {
+    return this._fsm.history.slice();
+  }
+
+  /** Expose FSM capability check for UI/testing. */
+  canTransition(nextState) {
+    return this._fsm.canTransition(nextState);
+  }
+
+  /**
+   * True only during active gameplay with transition locks cleared.
+   * Blocks accidental movement during intros, pauses, and result screens.
+   */
+  isGameplayInputAllowed() {
+    return (
+      isPlayingState(this.state.phase) &&
+      !this.state.inputLocked &&
+      !this._fsm.isTransitioning
+    );
+  }
+
+  /**
+   * True when confirm/skip/retry screen actions are unlocked.
+   */
+  isScreenActionAllowed() {
+    return this.state.transitionLockRemaining <= 0 && !this._fsm.isTransitioning;
+  }
+
+  /** @private — define clean entry/exit hooks for all 8 states */
+  _createStateHooks() {
+    return {
+      [GameState.TITLE]: {
+        onEnter: () => {
+          this.state.phase = GameState.TITLE;
+          this._pausedFrom = null;
+          this.clearTimers();
+          this.resetInput();
+          this.state.entities = [];
+          this.state.particles = [];
+          this.state.popups = [];
+          this.state.level = 1;
+          this.state.levelConfig = getLevelConfig(1);
+          this._engageLock(0, true);
+          this.resetClock();
+          this._emitState();
+          this._emitHud();
+          this._emitTelemetry();
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.L1_INTRO]: {
+        onEnter: () => {
+          this.state.phase = GameState.L1_INTRO;
+          this._pausedFrom = null;
+          this.state.score = 0;
+          this.state.level = 1;
+          this.state.levelConfig = getLevelConfig(1);
+          this.state.lives = this.state.levelConfig.startingLives;
+          this._resetRound();
+          this._engageLock(LOCK_DURATIONS.INTRO, true);
+          this.resetClock();
+          this._emitState();
+          this._emitHud();
+          this._emitTelemetry();
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.PLAYING_L1]: {
+        onEnter: ({ from }) => {
+          this.state.phase = GameState.PLAYING_L1;
+          this.state.level = 1;
+          this.state.levelConfig = getLevelConfig(1);
+          if (from === GameState.L1_INTRO) {
+            this.spawnTimer = 0.45;
+          }
+          this._engageLock(LOCK_DURATIONS.PLAY_START, true);
+          this.resetClock();
+          this._emitState();
+          this._emitHud();
+          this._emitTelemetry();
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.L2_INTRO]: {
+        onEnter: () => {
+          this.state.phase = GameState.L2_INTRO;
+          this._pausedFrom = null;
+          this.state.level = 2;
+          this.state.levelConfig = getLevelConfig(2);
+          this._resetRound();
+          this.audio.playLevelComplete();
+          this._engageLock(LOCK_DURATIONS.INTRO, true);
+          this.resetClock();
+          this._emitState();
+          this._emitHud();
+          this._emitTelemetry();
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.PLAYING_L2]: {
+        onEnter: ({ from }) => {
+          this.state.phase = GameState.PLAYING_L2;
+          this.state.level = 2;
+          this.state.levelConfig = getLevelConfig(2);
+          if (from === GameState.L2_INTRO) {
+            this.spawnTimer = 0.4;
+          }
+          this._engageLock(LOCK_DURATIONS.PLAY_START, true);
+          this.resetClock();
+          this._emitState();
+          this._emitHud();
+          this._emitTelemetry();
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.PAUSED]: {
+        onEnter: ({ from }) => {
+          this._pausedFrom = from;
+          this.state.phase = GameState.PAUSED;
+          this.resetInput();
+          this._engageLock(LOCK_DURATIONS.PAUSE, true);
+          this._emitState();
+          this.onStatus(`PAUSED • FROM ${from}`);
+        },
+        onExit: () => {
+          this.resetInput();
+          this._pausedFrom = null;
+          this.resetClock();
+        },
+      },
+
+      [GameState.WIN]: {
+        onEnter: () => {
+          this.state.phase = GameState.WIN;
+          this._pausedFrom = null;
+          this.clearTimers();
+          this.resetInput();
+          this.audio.playLevelComplete();
+          this._engageLock(LOCK_DURATIONS.RESULT, true);
+          this._emitState();
+          this._emitHud();
+          this.onStatus('WIN • ALL SECTORS SECURED');
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+
+      [GameState.LOSE]: {
+        onEnter: () => {
+          this.state.phase = GameState.LOSE;
+          this._pausedFrom = null;
+          this.clearTimers();
+          this.resetInput();
+          this.audio.playGameOver();
+          this._engageLock(LOCK_DURATIONS.RESULT, true);
+          this._emitState();
+          this._emitHud();
+          this.onStatus('LOSE • SIGNAL LOST');
+        },
+        onExit: () => {
+          this.resetInput();
+        },
+      },
+    };
+  }
+
+  /** @private */
+  _engageLock(durationSec, lockInput) {
+    this.state.transitionLockDuration = Math.max(0, durationSec);
+    this.state.transitionLockRemaining = Math.max(0, durationSec);
+    this.state.inputLocked = lockInput && durationSec > 0;
+    this._emitTransitionLock();
+  }
+
+  /** @private */
+  _emitTransitionLock() {
+    const dur = this.state.transitionLockDuration;
+    const rem = Math.max(0, this.state.transitionLockRemaining);
+    const progress = dur > 0 ? Math.min(1, Math.max(0, 1 - rem / dur)) : 1;
+    this.onTransitionLock({
+      locked: rem > 0,
+      remaining: rem,
+      duration: dur,
+      progress,
+      phase: this.state.phase,
+    });
+  }
+
+  /** Clear all held movement keys and pointer targets. */
+  resetInput() {
+    this.input.left = false;
+    this.input.right = false;
+    this.input.pointerX = null;
+  }
+
+  /** Start the fixed-timestep update loop and bootstrap the TITLE state. */
   start() {
     if (this.running) return;
     this.running = true;
-    this.resetClock();
     this._syncPlayerBounds();
-    this._emitState();
-    this._emitHud();
-    this._emitTelemetry();
+    this._fsm.bootstrap();
+    this.resetClock();
 
     const loop = (timestamp) => {
       if (!this.running) return;
@@ -116,34 +483,32 @@ export class GameEngine {
       const rawDt = (timestamp - this.lastTimestamp) / 1000;
       this.lastTimestamp = timestamp;
 
-      // Guard against negative or huge frame deltas (clock skew, tab suspend, debugger pause).
       const safeRaw = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0;
       if (safeRaw > MAX_FRAME_DT) {
         this._telemetry.clampedFrames += 1;
       }
       const clampedDt = Math.min(safeRaw, MAX_FRAME_DT);
 
-      if (this.state.phase !== GameState.PAUSED) {
-        this.accumulator += clampedDt;
+      this.accumulator += clampedDt;
 
-        let steps = 0;
-        while (this.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+      let steps = 0;
+      while (this.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+        this._tickTransitionLock(FIXED_DT);
+        if (this.state.phase !== GameState.PAUSED) {
           this._fixedStep(FIXED_DT);
-          this.accumulator -= FIXED_DT;
-          steps += 1;
-          this._telemetry.tickCount += 1;
         }
+        this.accumulator -= FIXED_DT;
+        steps += 1;
+        this._telemetry.tickCount += 1;
+      }
 
-        // If we hit the spiral-of-death cap, discard leftover debt so simulation stays responsive.
-        if (steps === MAX_STEPS_PER_FRAME && this.accumulator > FIXED_DT) {
-          this.accumulator = 0;
-        }
+      if (steps === MAX_STEPS_PER_FRAME && this.accumulator > FIXED_DT) {
+        this.accumulator = 0;
       }
 
       const alpha = this.state.phase === GameState.PAUSED ? 1 : this.accumulator / FIXED_DT;
       this.renderer.render(this.state, alpha);
 
-      // Update lightweight telemetry every 0.5 s.
       this._telemetry.frameCount += 1;
       this._telemetry.elapsed += clampedDt;
       if (this._telemetry.elapsed >= 0.5) {
@@ -170,16 +535,13 @@ export class GameEngine {
     }
   }
 
-  /**
-   * Reset timing reference & leftover accumulator so resuming after a pause or
-   * tab switch never produces a catch-up jump.
-   */
+  /** Reset timing reference & accumulator to avoid catch-up bursts after pause/tab switch. */
   resetClock() {
     this.lastTimestamp = performance.now();
     this.accumulator = 0;
   }
 
-  /** Keep canvas backing store and centered playfield updated on resize/DPR change. */
+  /** Resize canvas and keep player bounds aligned. */
   handleResize() {
     this.renderer.resize();
     this._syncPlayerBounds();
@@ -188,12 +550,11 @@ export class GameEngine {
 
   /**
    * Schedule a deterministic simulation timer driven strictly by FIXED_DT.
-   * Ideal for typing word deadlines, wave cues, and combo decay windows.
    * @param {number} durationSec
    * @param {() => void} callback
    * @param {Object} [opts]
    * @param {boolean} [opts.repeat=false]
-   * @returns {number} Timer handle ID
+   * @returns {number}
    */
   scheduleTimer(durationSec, callback, { repeat = false } = {}) {
     const id = this._nextTimerId++;
@@ -207,10 +568,7 @@ export class GameEngine {
     return id;
   }
 
-  /**
-   * Cancel a previously scheduled fixed-step timer.
-   * @param {number} id
-   */
+  /** @param {number} id */
   cancelTimer(id) {
     const idx = this._timers.findIndex((t) => t.id === id);
     if (idx !== -1) this._timers.splice(idx, 1);
@@ -221,75 +579,84 @@ export class GameEngine {
     this._timers.length = 0;
   }
 
-  /** Start a fresh run from level 1. */
+  // ---- Strict public state-transition actions ----
+
+  /** Begin a new mission from TITLE, WIN, LOSE, or PAUSED (always enters L1_INTRO first). */
   startNewGame() {
-    this.state.score = 0;
-    this.state.level = 1;
-    this.state.levelConfig = getLevelConfig(1);
-    this.state.lives = this.state.levelConfig.startingLives;
-    this._resetRound();
-    this.resetClock();
-    this._setPhase(GameState.PLAYING);
-    this._emitHud();
-    this._emitTelemetry();
+    if (!this.isScreenActionAllowed()) return false;
+    return this._fsm.transition(GameState.L1_INTRO);
   }
 
-  /** Advance to the next level while preserving score. */
-  nextLevel() {
-    this.state.level += 1;
-    this.state.levelConfig = getLevelConfig(this.state.level);
-    this._resetRound();
-    this.resetClock();
-    this._setPhase(GameState.PLAYING);
-    this._emitHud();
-    this._emitTelemetry();
+  /** Confirm deployment from L1_INTRO -> PLAYING_L1 or L2_INTRO -> PLAYING_L2. */
+  confirmIntro() {
+    if (!this.isScreenActionAllowed()) return false;
+    if (this.state.phase === GameState.L1_INTRO) {
+      return this._fsm.transition(GameState.PLAYING_L1);
+    }
+    if (this.state.phase === GameState.L2_INTRO) {
+      return this._fsm.transition(GameState.PLAYING_L2);
+    }
+    return false;
   }
 
+  /** Pause active gameplay (blocked during intros, result screens, and lock windows). */
   pause() {
-    if (this.state.phase !== GameState.PLAYING) return;
-    this._setPhase(GameState.PAUSED);
-    this.onStatus('Paused');
+    if (!isPlayingState(this.state.phase) || !this.isScreenActionAllowed()) return false;
+    return this._fsm.transition(GameState.PAUSED);
   }
 
+  /** Resume to the exact playing state that entered PAUSED. */
   resume() {
-    if (this.state.phase !== GameState.PAUSED) return;
-    this.resetClock();
-    this._setPhase(GameState.PLAYING);
-    this._emitTelemetry();
+    if (this.state.phase !== GameState.PAUSED || !this.isScreenActionAllowed()) return false;
+    const target = this._pausedFrom;
+    if (!target || !isPlayingState(target)) return false;
+    return this._fsm.transition(target);
   }
 
+  /** Toggle pause/resume safely. */
   togglePause() {
-    if (this.state.phase === GameState.PLAYING) {
-      this.pause();
-    } else if (this.state.phase === GameState.PAUSED) {
-      this.resume();
+    if (isPlayingState(this.state.phase)) {
+      return this.pause();
     }
+    if (this.state.phase === GameState.PAUSED) {
+      return this.resume();
+    }
+    return false;
   }
 
-  returnToMenu() {
-    this.clearTimers();
-    this.state.entities = [];
-    this.state.particles = [];
-    this.state.popups = [];
-    this.input.pointerX = null;
-    this.resetClock();
-    this._setPhase(GameState.MENU);
-    this._emitTelemetry();
+  /** Return cleanly to TITLE (respecting result screen transition lock). */
+  returnToTitle() {
+    if (!this.isScreenActionAllowed()) return false;
+    return this._fsm.transition(GameState.TITLE);
   }
 
-  /** @param {'left' | 'right'} dir @param {boolean} pressed */
-  setDirectionalInput(dir, pressed) {
-    this.input[dir] = pressed;
-    if (pressed) {
-      this.input.pointerX = null;
-    }
+  /** Direct transition helper for debugging/testing (still strictly validated). */
+  transition(nextState, payload) {
+    return this._fsm.transition(nextState, payload);
   }
 
   /**
-   * Set target X in logical WORLD coordinates (0..WORLD.width).
+   * Directional input handler — ignored whenever gameplay input is locked.
+   * Releases are always honored so keys never stick.
+   * @param {'left' | 'right'} dir
+   * @param {boolean} pressed
+   */
+  setDirectionalInput(dir, pressed) {
+    if (!pressed) {
+      this.input[dir] = false;
+      return;
+    }
+    if (!this.isGameplayInputAllowed()) return;
+    this.input[dir] = true;
+    this.input.pointerX = null;
+  }
+
+  /**
+   * Pointer target in logical WORLD coordinates — ignored when gameplay input is locked.
    * @param {number | null} worldX
    */
   setPointerX(worldX) {
+    if (!this.isGameplayInputAllowed()) return;
     this.input.pointerX = worldX;
   }
 
@@ -300,17 +667,11 @@ export class GameEngine {
     this.state.particles = [];
     this.state.popups = [];
     this.spawnTimer = 0.45;
-    this.input.pointerX = null;
+    this.resetInput();
     this.state.player.x = WORLD.width / 2;
     this.state.player.prevX = WORLD.width / 2;
     this.state.player.vx = 0;
     this._syncPlayerBounds();
-  }
-
-  /** @private */
-  _setPhase(phase) {
-    this.state.phase = phase;
-    this._emitState();
   }
 
   /** @private */
@@ -321,6 +682,20 @@ export class GameEngine {
     const half = p.width / 2 + 24;
     p.x = Math.min(Math.max(p.x, half), WORLD.width - half);
     p.prevX = p.x;
+  }
+
+  /** @private — advance transition input lock deterministically even while paused */
+  _tickTransitionLock(dt) {
+    if (this.state.transitionLockRemaining <= 0) return;
+
+    this.state.transitionLockRemaining = Math.max(0, this.state.transitionLockRemaining - dt);
+    if (this.state.transitionLockRemaining <= 1e-9) {
+      this.state.transitionLockRemaining = 0;
+      if (isPlayingState(this.state.phase)) {
+        this.state.inputLocked = false;
+      }
+    }
+    this._emitTransitionLock();
   }
 
   /** @private — snapshot previous positions for sub-frame render interpolation */
@@ -352,13 +727,14 @@ export class GameEngine {
     this.state.time += dt;
     this.state.tick += 1;
 
-    const bgSpeed = this.state.phase === GameState.PLAYING ? 1.15 : 0.45;
+    const playing = isPlayingState(this.state.phase);
+    const bgSpeed = playing ? 1.15 : 0.45;
     this.renderer.updateBackground(dt, bgSpeed);
 
     this._updateParticles(dt);
     this._updatePopups(dt);
 
-    if (this.state.phase !== GameState.PLAYING) {
+    if (!playing) {
       // Gently glide catcher back to center on non-playing screens.
       const center = WORLD.width / 2;
       const diff = center - this.state.player.x;
@@ -402,11 +778,11 @@ export class GameEngine {
     const minX = p.width / 2 + 24;
     const maxX = WORLD.width - p.width / 2 - 24;
 
-    if (this.input.pointerX !== null) {
+    if (this.input.pointerX !== null && !this.state.inputLocked) {
       const target = Math.min(Math.max(this.input.pointerX, minX), maxX);
       const diff = target - p.x;
       p.vx = Math.max(-p.speed * 1.45, Math.min(p.speed * 1.45, diff * 12));
-    } else {
+    } else if (!this.state.inputLocked) {
       const dir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
       if (dir !== 0) {
         p.vx = dir * p.speed;
@@ -414,6 +790,8 @@ export class GameEngine {
         p.vx *= Math.pow(0.001, dt);
         if (Math.abs(p.vx) < 2) p.vx = 0;
       }
+    } else {
+      p.vx = 0;
     }
 
     p.x = Math.min(Math.max(p.x + p.vx * dt, minX), maxX);
@@ -462,13 +840,12 @@ export class GameEngine {
       entity.y += entity.vy * dt;
       entity.rotation += entity.spin * dt;
 
-      // Simple AABB-vs-circle catch check against the player cradle in world space.
       const hitX = Math.abs(entity.x - p.x) <= p.width * 0.52 + entity.radius * 0.65;
       const hitY = Math.abs(entity.y - p.y) <= p.height * 0.65 + entity.radius * 0.65;
 
       if (hitX && hitY) {
         this._handleCatch(entity);
-        if (this.state.phase !== GameState.PLAYING) return;
+        if (!isPlayingState(this.state.phase)) return;
         continue;
       }
 
@@ -496,9 +873,7 @@ export class GameEngine {
       this._emitHud();
 
       if (this.state.lives <= 0) {
-        this.audio.playGameOver();
-        this._setPhase(GameState.GAMEOVER);
-        this.onStatus('Game Over');
+        this._fsm.transition(GameState.LOSE);
       }
       return;
     }
@@ -519,40 +894,12 @@ export class GameEngine {
     this._emitHud();
 
     if (this.state.score >= this.state.levelConfig.targetScore) {
-      this.audio.playLevelComplete();
-      this._setPhase(GameState.LEVEL_COMPLETE);
-      this.onStatus(`Sector ${this.state.level} cleared`);
+      if (this.state.phase === GameState.PLAYING_L1) {
+        this._fsm.transition(GameState.L2_INTRO);
+      } else if (this.state.phase === GameState.PLAYING_L2) {
+        this._fsm.transition(GameState.WIN);
+      }
     }
-  }
-
-  /** @private */
-  _spawnPopup(x, y, text, color) {
-    this.state.popups.push({
-      x,
-      y,
-      prevX: x,
-      prevY: y,
-      vy: -56,
-      text,
-      color,
-      life: 0.72,
-      maxLife: 0.72,
-    });
-  }
-
-  /** @private */
-  _updatePopups(dt) {
-    if (this.state.popups.length === 0) return;
-
-    const alive = [];
-    for (const pop of this.state.popups) {
-      pop.life -= dt;
-      if (pop.life <= 0) continue;
-      pop.y += pop.vy * dt;
-      pop.vy *= Math.pow(0.45, dt);
-      alive.push(pop);
-    }
-    this.state.popups = alive;
   }
 
   /** @private */
@@ -594,12 +941,44 @@ export class GameEngine {
   }
 
   /** @private */
+  _spawnPopup(x, y, text, color) {
+    this.state.popups.push({
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      vy: -56,
+      text,
+      color,
+      life: 0.72,
+      maxLife: 0.72,
+    });
+  }
+
+  /** @private */
+  _updatePopups(dt) {
+    if (this.state.popups.length === 0) return;
+
+    const alive = [];
+    for (const pop of this.state.popups) {
+      pop.life -= dt;
+      if (pop.life <= 0) continue;
+      pop.y += pop.vy * dt;
+      pop.vy *= Math.pow(0.45, dt);
+      alive.push(pop);
+    }
+    this.state.popups = alive;
+  }
+
+  /** @private */
   _emitState() {
     this.onStateChange(this.state.phase, {
       score: this.state.score,
       level: this.state.level,
       lives: this.state.lives,
       levelConfig: this.state.levelConfig,
+      pausedFrom: this._pausedFrom,
+      locked: this.state.transitionLockRemaining > 0,
     });
   }
 
@@ -610,6 +989,7 @@ export class GameEngine {
       goal: this.state.levelConfig.targetScore,
       level: this.state.level,
       lives: this.state.lives,
+      phase: this.state.phase,
     });
   }
 
@@ -623,7 +1003,6 @@ export class GameEngine {
       dpr: this.renderer.dpr,
       worldWidth: WORLD.width,
       worldHeight: WORLD.height,
-      playfieldScale: this.renderer.playfield.scale,
       phase: this.state.phase,
       level: this.state.level,
       levelName: this.state.levelConfig.name,
@@ -632,14 +1011,16 @@ export class GameEngine {
     this.onTelemetry(metrics);
 
     if (this.state.phase === GameState.PAUSED) {
-      this.onStatus('Paused');
-    } else if (this.state.phase === GameState.PLAYING) {
+      this.onStatus(`PAUSED • FROM ${this._pausedFrom || 'UNKNOWN'}`);
+    } else if (isPlayingState(this.state.phase)) {
       this.onStatus(
-        `L${metrics.level} ${metrics.levelName} • ${metrics.fps} FPS • ${metrics.fixedHz}Hz fixed • ${metrics.dpr}x DPR`,
+        `${metrics.phase} • ${metrics.fps} FPS • ${metrics.fixedHz}Hz • ${metrics.dpr}x DPR`,
       );
+    } else if (isIntroState(this.state.phase)) {
+      this.onStatus(`${metrics.phase} • SECTOR ${metrics.level} BRIEFING`);
     } else {
       this.onStatus(
-        `${metrics.worldWidth}×${metrics.worldHeight} orbital • ${metrics.dpr}x DPR • ${metrics.fixedHz}Hz fixed`,
+        `${metrics.phase} • ${metrics.worldWidth}×${metrics.worldHeight} • ${metrics.fixedHz}Hz`,
       );
     }
   }

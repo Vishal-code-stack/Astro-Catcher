@@ -1,11 +1,12 @@
 /**
  * main.js
- * Application entry point for Astro Catcher.
- * Composes AudioManager, Renderer, and GameEngine, and wires DOM controls.
+ * Application entry point for Astro Catcher (Phase 4).
+ * Composes AudioManager, Renderer, and strict state-machine GameEngine,
+ * maps all 8 states to overlays, and gates UI/keyboard input during transitions.
  */
 
 import { AudioManager } from './audio.js';
-import { GameEngine, GameState } from './engine.js';
+import { GameEngine, GameState, isIntroState, isPlayingState } from './engine.js';
 import { Renderer } from './render.js';
 
 function getElement(id) {
@@ -24,30 +25,44 @@ function bootstrap() {
     hudScore: getElement('hud-score'),
     hudGoal: getElement('hud-goal'),
     hudLevel: getElement('hud-level'),
+    hudState: getElement('hud-state'),
     hudLives: getElement('hud-lives'),
 
     overlayMenu: getElement('overlay-menu'),
+    overlayIntro: getElement('overlay-intro'),
     overlayPause: getElement('overlay-pause'),
-    overlayLevelComplete: getElement('overlay-level-complete'),
-    overlayGameover: getElement('overlay-gameover'),
+    overlayWin: getElement('overlay-win'),
+    overlayLose: getElement('overlay-lose'),
 
-    levelCompleteEyebrow: getElement('level-complete-eyebrow'),
-    levelCompleteSummary: getElement('level-complete-summary'),
+    introEyebrow: getElement('intro-eyebrow'),
+    introHeading: getElement('intro-heading'),
+    introSummary: getElement('intro-summary'),
+    introProgressBar: getElement('intro-progress-bar'),
+    introLockLabel: getElement('intro-lock-label'),
+
+    pauseEyebrow: getElement('pause-eyebrow'),
+    winScore: getElement('win-score'),
     finalScore: getElement('final-score'),
     finalLevel: getElement('final-level'),
     statusText: getElement('status-text'),
 
-    btnStart: getElement('btn-start'),
+    btnStart: /** @type {HTMLButtonElement} */ (getElement('btn-start')),
     btnMenuMute: getElement('btn-menu-mute'),
     btnMute: getElement('btn-mute'),
-    btnPause: getElement('btn-pause'),
-    btnResume: getElement('btn-resume'),
-    btnRestart: getElement('btn-restart'),
-    btnQuit: getElement('btn-quit'),
-    btnNextLevel: getElement('btn-next-level'),
-    btnLcMenu: getElement('btn-lc-menu'),
-    btnRetry: getElement('btn-retry'),
-    btnGoMenu: getElement('btn-go-menu'),
+    btnPause: /** @type {HTMLButtonElement} */ (getElement('btn-pause')),
+
+    btnDeploy: /** @type {HTMLButtonElement} */ (getElement('btn-deploy')),
+    btnIntroMenu: /** @type {HTMLButtonElement} */ (getElement('btn-intro-menu')),
+
+    btnResume: /** @type {HTMLButtonElement} */ (getElement('btn-resume')),
+    btnRestart: /** @type {HTMLButtonElement} */ (getElement('btn-restart')),
+    btnQuit: /** @type {HTMLButtonElement} */ (getElement('btn-quit')),
+
+    btnPlayAgain: /** @type {HTMLButtonElement} */ (getElement('btn-play-again')),
+    btnWinMenu: /** @type {HTMLButtonElement} */ (getElement('btn-win-menu')),
+
+    btnRetry: /** @type {HTMLButtonElement} */ (getElement('btn-retry')),
+    btnGoMenu: /** @type {HTMLButtonElement} */ (getElement('btn-go-menu')),
   };
 
   const audio = new AudioManager();
@@ -65,63 +80,119 @@ function bootstrap() {
     el.classList.toggle('hidden', !visible);
   };
 
+  /** Enable/disable screen action buttons during transition lock windows. */
+  const syncTransitionLockUI = ({ locked, progress, phase, remaining }) => {
+    ui.introProgressBar.style.width = `${Math.round(progress * 100)}%`;
+
+    if (isIntroState(phase)) {
+      ui.btnDeploy.disabled = locked;
+      ui.btnIntroMenu.disabled = locked;
+      if (locked) {
+        ui.introLockLabel.textContent = `INPUT LOCKED • ${remaining.toFixed(1)}s`;
+        ui.introLockLabel.classList.remove('is-ready');
+      } else {
+        ui.introLockLabel.textContent = 'SYSTEMS READY • DEPLOY OR PRESS ENTER';
+        ui.introLockLabel.classList.add('is-ready');
+      }
+    } else if (phase === GameState.PAUSED) {
+      ui.btnResume.disabled = locked;
+      ui.btnRestart.disabled = locked;
+      ui.btnQuit.disabled = locked;
+    } else if (phase === GameState.WIN) {
+      ui.btnPlayAgain.disabled = locked;
+      ui.btnWinMenu.disabled = locked;
+    } else if (phase === GameState.LOSE) {
+      ui.btnRetry.disabled = locked;
+      ui.btnGoMenu.disabled = locked;
+    } else {
+      ui.btnDeploy.disabled = false;
+      ui.btnResume.disabled = false;
+      ui.btnPlayAgain.disabled = false;
+      ui.btnRetry.disabled = false;
+    }
+
+    ui.btnPause.disabled = locked && isPlayingState(phase);
+  };
+
   const engine = new GameEngine({
     renderer,
     audio,
     onStateChange(phase, snapshot) {
-      const inRun =
-        phase === GameState.PLAYING ||
-        phase === GameState.PAUSED ||
-        phase === GameState.LEVEL_COMPLETE;
+      const showHud =
+        isIntroState(phase) || isPlayingState(phase) || phase === GameState.PAUSED;
 
-      toggleOverlay(ui.hud, inRun);
-      toggleOverlay(ui.overlayMenu, phase === GameState.MENU);
+      toggleOverlay(ui.hud, showHud);
+      toggleOverlay(ui.overlayMenu, phase === GameState.TITLE);
+      toggleOverlay(ui.overlayIntro, isIntroState(phase));
       toggleOverlay(ui.overlayPause, phase === GameState.PAUSED);
-      toggleOverlay(ui.overlayLevelComplete, phase === GameState.LEVEL_COMPLETE);
-      toggleOverlay(ui.overlayGameover, phase === GameState.GAMEOVER);
+      toggleOverlay(ui.overlayWin, phase === GameState.WIN);
+      toggleOverlay(ui.overlayLose, phase === GameState.LOSE);
 
-      if (phase === GameState.LEVEL_COMPLETE) {
-        ui.levelCompleteEyebrow.textContent = `Sector ${snapshot.level} Cleared`;
-        ui.levelCompleteSummary.textContent = `${snapshot.levelConfig.name} complete with ${snapshot.score} points.`;
+      ui.hudState.textContent = phase;
+
+      if (isIntroState(phase)) {
+        const sector = String(snapshot.level).padStart(2, '0');
+        ui.introEyebrow.textContent = `Sector ${sector} Briefing // ${phase}`;
+        ui.introHeading.textContent = String(snapshot.levelConfig.name).toUpperCase();
+        ui.introSummary.innerHTML =
+          phase === GameState.L1_INTRO
+            ? `Reach <strong>${snapshot.levelConfig.targetScore}</strong> points to unlock Sector 02.`
+            : `Final sector. Reach <strong>${snapshot.levelConfig.targetScore}</strong> points to secure victory.`;
       }
 
-      if (phase === GameState.GAMEOVER) {
+      if (phase === GameState.PAUSED) {
+        ui.pauseEyebrow.textContent = `Hold // ${snapshot.pausedFrom || 'ACTIVE'}`;
+      }
+
+      if (phase === GameState.WIN) {
+        ui.winScore.textContent = String(snapshot.score);
+      }
+
+      if (phase === GameState.LOSE) {
         ui.finalScore.textContent = String(snapshot.score);
         ui.finalLevel.textContent = String(snapshot.level);
       }
     },
-    onHudChange({ score, goal, level, lives }) {
+    onHudChange({ score, goal, level, lives, phase }) {
       ui.hudScore.textContent = String(score);
       ui.hudGoal.textContent = String(goal);
       ui.hudLevel.textContent = String(level);
       ui.hudLives.textContent = String(lives);
+      if (phase) ui.hudState.textContent = phase;
     },
+    onTransitionLock: syncTransitionLockUI,
     onStatus(text) {
       ui.statusText.textContent = text;
     },
   });
 
-  // Unlock Web Audio on first user interaction.
   const unlockAudio = () => audio.unlock();
 
-  // ---- Button handlers ----
+  // ---- Button handlers (gated cleanly through engine transition guards) ----
   const bindClick = (el, handler) => {
     el.addEventListener('click', () => {
       unlockAudio();
-      audio.playClick();
-      handler();
+      const ok = handler();
+      if (ok !== false) {
+        audio.playClick();
+      }
     });
   };
 
   bindClick(ui.btnStart, () => engine.startNewGame());
-  bindClick(ui.btnRestart, () => engine.startNewGame());
-  bindClick(ui.btnRetry, () => engine.startNewGame());
-  bindClick(ui.btnResume, () => engine.resume());
+  bindClick(ui.btnDeploy, () => engine.confirmIntro());
+  bindClick(ui.btnIntroMenu, () => engine.returnToTitle());
+
   bindClick(ui.btnPause, () => engine.togglePause());
-  bindClick(ui.btnQuit, () => engine.returnToMenu());
-  bindClick(ui.btnLcMenu, () => engine.returnToMenu());
-  bindClick(ui.btnGoMenu, () => engine.returnToMenu());
-  bindClick(ui.btnNextLevel, () => engine.nextLevel());
+  bindClick(ui.btnResume, () => engine.resume());
+  bindClick(ui.btnRestart, () => engine.startNewGame());
+  bindClick(ui.btnQuit, () => engine.returnToTitle());
+
+  bindClick(ui.btnPlayAgain, () => engine.startNewGame());
+  bindClick(ui.btnWinMenu, () => engine.returnToTitle());
+
+  bindClick(ui.btnRetry, () => engine.startNewGame());
+  bindClick(ui.btnGoMenu, () => engine.returnToTitle());
 
   const handleMuteToggle = () => {
     unlockAudio();
@@ -133,19 +204,48 @@ function bootstrap() {
   ui.btnMute.addEventListener('click', handleMuteToggle);
   ui.btnMenuMute.addEventListener('click', handleMuteToggle);
 
-  // ---- Keyboard controls ----
+  // ---- Keyboard controls (strictly gated by state & transition locks) ----
   window.addEventListener('keydown', (event) => {
     unlockAudio();
     const key = event.key.toLowerCase();
 
+    // Prevent browser scrolling on game keys.
+    if (key === 'arrowleft' || key === 'arrowright' || key === ' ') {
+      event.preventDefault();
+    }
+
+    // Audio toggle is always allowed.
+    if (key === 'm' && !event.repeat) {
+      handleMuteToggle();
+      return;
+    }
+
+    // Pause toggle only allowed in PLAYING_L1, PLAYING_L2, or PAUSED (ignoring repeats/locks).
+    if ((key === 'p' || key === 'escape') && !event.repeat) {
+      engine.togglePause();
+      return;
+    }
+
+    // Gameplay directional input is strictly locked outside unlocked PLAYING states.
     if (key === 'arrowleft' || key === 'a') {
       engine.setDirectionalInput('left', true);
-    } else if (key === 'arrowright' || key === 'd') {
+      return;
+    }
+    if (key === 'arrowright' || key === 'd') {
       engine.setDirectionalInput('right', true);
-    } else if (key === 'p' || key === 'escape') {
-      engine.togglePause();
-    } else if (key === 'm') {
-      handleMuteToggle();
+      return;
+    }
+
+    // Screen confirm key (Enter / Space): ignore key repeats & enforce transition lock.
+    if ((key === 'enter' || key === ' ') && !event.repeat && engine.isScreenActionAllowed()) {
+      const phase = engine.state.phase;
+      if (phase === GameState.TITLE || phase === GameState.WIN || phase === GameState.LOSE) {
+        if (engine.startNewGame()) audio.playClick();
+      } else if (isIntroState(phase)) {
+        if (engine.confirmIntro()) audio.playClick();
+      } else if (phase === GameState.PAUSED) {
+        if (engine.resume()) audio.playClick();
+      }
     }
   });
 
@@ -160,6 +260,7 @@ function bootstrap() {
 
   // ---- Pointer / Touch controls (mapped into centered orbital playfield) ----
   const updatePointer = (clientX, clientY) => {
+    if (!engine.isGameplayInputAllowed()) return;
     const pos = renderer.viewportToWorld(clientX, clientY);
     engine.setPointerX(pos.x);
   };
@@ -170,9 +271,7 @@ function bootstrap() {
   });
 
   canvas.addEventListener('pointermove', (event) => {
-    if (engine.state.phase === GameState.PLAYING) {
-      updatePointer(event.clientX, event.clientY);
-    }
+    updatePointer(event.clientX, event.clientY);
   });
 
   // ---- Responsive resize, DPR watcher & tab visibility ----
@@ -188,14 +287,13 @@ function bootstrap() {
   renderer.watchDpr(() => engine.handleResize());
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && engine.state.phase === GameState.PLAYING) {
+    if (document.hidden && isPlayingState(engine.state.phase)) {
       engine.pause();
     } else if (!document.hidden) {
       engine.resetClock();
     }
   });
 
-  // Initial sync & start loop.
   syncMuteButtons();
   engine.start();
 }

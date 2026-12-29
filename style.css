@@ -181,6 +181,17 @@ body {
   text-shadow: 0 0 10px var(--danger-glow);
 }
 
+#hud-state {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+  text-shadow: 0 0 8px var(--gold-glow);
+}
+
+.hud-state-pill::before {
+  background: var(--gold);
+}
+
 .icon-btn {
   pointer-events: auto;
   display: inline-flex;
@@ -417,8 +428,47 @@ body {
   transition: transform 120ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease), color 160ms var(--ease);
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: translateY(1px) scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  filter: grayscale(0.25);
+}
+
+/* Sector intro transition lock bar */
+.lock-bar-wrap {
+  width: 100%;
+  height: 6px;
+  margin: 0 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+}
+
+.lock-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan) 0%, var(--gold) 100%);
+  box-shadow: 0 0 10px var(--cyan-glow);
+  transition: width 60ms linear;
+}
+
+.lock-label {
+  margin: 0 0 20px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.lock-label.is-ready {
+  color: var(--cyan-bright);
 }
 
 .btn-primary {
@@ -501,40 +551,45 @@ kbd {
   white-space: nowrap;
 }
 
-/* Game over danger tint */
-#overlay-gameover .eyebrow,
-#overlay-gameover .panel-title {
+/* LOSE overlay danger tint */
+#overlay-lose .eyebrow,
+#overlay-lose .panel-title {
   color: var(--danger-bright);
   text-shadow: 0 0 14px var(--danger-glow);
 }
 
-#overlay-gameover .panel {
+#overlay-lose .panel {
   border-color: rgba(239, 68, 68, 0.38);
 }
 
-#overlay-gameover .panel::before,
-#overlay-gameover .panel::after {
+#overlay-lose .panel::before,
+#overlay-lose .panel::after {
   border-color: var(--amber);
 }
 
-/* Level complete gold tint */
-#overlay-level-complete .eyebrow {
+/* WIN overlay gold tint */
+#overlay-win .eyebrow {
   color: var(--gold);
   text-shadow: 0 0 12px var(--gold-glow);
 }
 
-#overlay-level-complete .panel-title {
+#overlay-win .panel-title {
   color: var(--gold-bright);
   text-shadow: 0 0 16px var(--gold-glow);
 }
 
-#overlay-level-complete .panel {
+#overlay-win .panel {
   border-color: rgba(251, 191, 36, 0.42);
 }
 
-#overlay-level-complete .panel::before,
-#overlay-level-complete .panel::after {
+#overlay-win .panel::before,
+#overlay-win .panel::after {
   border-color: var(--gold);
+}
+
+/* Sector intro overlay */
+#overlay-intro .panel {
+  border-color: rgba(34, 211, 238, 0.45);
 }
 
 /* Responsive tweaks */
@@ -551,6 +606,10 @@ kbd {
   .hud-pill {
     padding: 5px 9px;
     gap: 6px;
+  }
+
+  .hud-state-pill {
+    display: none;
   }
 
   .hud-label {

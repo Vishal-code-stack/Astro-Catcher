@@ -292,7 +292,7 @@ export class Renderer {
     ctx.translate(playfield.x, playfield.y);
     ctx.scale(playfield.scale, playfield.scale);
 
-    this._drawOrbitalGrid(ctx, accent, state.time, state.level);
+    this._drawOrbitalGrid(ctx, accent, state.time, state.level, state.phase);
     this._drawOrbitalTrack(ctx, state.player.y, px, accent);
     this._drawIncomingWarnings(ctx, state.entities, state.time);
     this._drawEntities(ctx, state.entities, t, state.time);
@@ -409,7 +409,7 @@ export class Renderer {
   }
 
   /** @private — crisp thin orbital grid lines & monospace sector ticks */
-  _drawOrbitalGrid(ctx, accent, time, level) {
+  _drawOrbitalGrid(ctx, accent, time, level, phase) {
     const w = this.worldWidth;
     const h = this.worldHeight;
 
@@ -480,7 +480,7 @@ export class Renderer {
     ctx.font = `700 11px ${MONO_FONT}`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText(`SEC-0${level ?? 1} // ORBITAL GRID`, w - 12, 8);
+    ctx.fillText(`SEC-0${level ?? 1} // ${phase || 'ORBITAL GRID'}`, w - 12, 8);
 
     ctx.restore();
   }

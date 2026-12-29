@@ -33,6 +33,10 @@
           <span class="hud-label">Level</span>
           <span id="hud-level" class="hud-value">1</span>
         </div>
+        <div class="hud-pill hud-state-pill">
+          <span class="hud-label">State</span>
+          <span id="hud-state" class="hud-value">TITLE</span>
+        </div>
       </div>
 
       <div class="hud-group hud-right">
@@ -65,7 +69,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 3 &bull; Deep Space Arcade</p>
+        <p class="eyebrow">Phase 4 &bull; Game State Machine</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
@@ -103,44 +107,66 @@
       </div>
     </section>
 
-    <!-- Pause overlay -->
+    <!-- Sector intro overlay (L1_INTRO / L2_INTRO) -->
+    <section id="overlay-intro" class="overlay hidden" aria-labelledby="intro-heading">
+      <div class="panel panel-compact">
+        <p id="intro-eyebrow" class="eyebrow">Sector 01 Briefing</p>
+        <h2 id="intro-heading" class="panel-title">QUIET ORBIT</h2>
+        <p id="intro-summary" class="panel-copy">
+          Reach <strong>100</strong> points to clear this sector. Inputs unlock once telemetry locks in.
+        </p>
+        <div class="lock-bar-wrap" aria-hidden="true">
+          <div id="intro-progress-bar" class="lock-bar-fill"></div>
+        </div>
+        <p id="intro-lock-label" class="lock-label">INPUT LOCKED &bull; CALIBRATING</p>
+        <div class="button-row">
+          <button id="btn-deploy" class="btn btn-primary" type="button" disabled>Begin Sector</button>
+          <button id="btn-intro-menu" class="btn btn-ghost" type="button">Title</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause overlay (PAUSED) -->
     <section id="overlay-pause" class="overlay hidden" aria-labelledby="pause-heading">
       <div class="panel panel-compact">
-        <h2 id="pause-heading" class="panel-title">Paused</h2>
+        <p id="pause-eyebrow" class="eyebrow">System Hold</p>
+        <h2 id="pause-heading" class="panel-title">PAUSED</h2>
         <p class="panel-copy">Take a breather among the stars.</p>
         <div class="button-row">
           <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
           <button id="btn-restart" class="btn btn-secondary" type="button">Restart</button>
-          <button id="btn-quit" class="btn btn-ghost" type="button">Menu</button>
+          <button id="btn-quit" class="btn btn-ghost" type="button">Title</button>
         </div>
       </div>
     </section>
 
-    <!-- Level complete overlay -->
-    <section id="overlay-level-complete" class="overlay hidden" aria-labelledby="level-complete-heading">
+    <!-- Victory overlay (WIN) -->
+    <section id="overlay-win" class="overlay hidden" aria-labelledby="win-heading">
       <div class="panel panel-compact">
-        <p id="level-complete-eyebrow" class="eyebrow">Sector Cleared</p>
-        <h2 id="level-complete-heading" class="panel-title">Level Complete</h2>
-        <p id="level-complete-summary" class="panel-copy">Ready for the next orbit.</p>
+        <p class="eyebrow">Mission Complete</p>
+        <h2 id="win-heading" class="panel-title">VICTORY</h2>
+        <p class="panel-copy">
+          All orbital sectors secured. Final score: <strong id="win-score">0</strong>
+        </p>
         <div class="button-row">
-          <button id="btn-next-level" class="btn btn-primary" type="button">Next Level</button>
-          <button id="btn-lc-menu" class="btn btn-ghost" type="button">Menu</button>
+          <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
+          <button id="btn-win-menu" class="btn btn-ghost" type="button">Title</button>
         </div>
       </div>
     </section>
 
-    <!-- Game over overlay -->
-    <section id="overlay-gameover" class="overlay hidden" aria-labelledby="gameover-heading">
+    <!-- Defeat overlay (LOSE) -->
+    <section id="overlay-lose" class="overlay hidden" aria-labelledby="lose-heading">
       <div class="panel panel-compact">
         <p class="eyebrow">Signal Lost</p>
-        <h2 id="gameover-heading" class="panel-title">Game Over</h2>
+        <h2 id="lose-heading" class="panel-title">DEFEAT</h2>
         <p class="panel-copy">
           Final score: <strong id="final-score">0</strong>
           &bull; Reached level <strong id="final-level">1</strong>
         </p>
         <div class="button-row">
-          <button id="btn-retry" class="btn btn-primary" type="button">Play Again</button>
-          <button id="btn-go-menu" class="btn btn-ghost" type="button">Menu</button>
+          <button id="btn-retry" class="btn btn-primary" type="button">Retry Mission</button>
+          <button id="btn-go-menu" class="btn btn-ghost" type="button">Title</button>
         </div>
       </div>
     </section>
