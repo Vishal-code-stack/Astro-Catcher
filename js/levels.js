@@ -53,22 +53,17 @@ export const VALUABLE_PROMPTS = Object.freeze({
 export const LEVELS = Object.freeze([
   {
     level: 1,
-    name: 'Quiet Orbit',
+    name: 'Quiet Orbit (Training)',
     targetScore: 100,
     startingLives: 3,
-    spawnInterval: 1.05,
-    fallSpeedMin: 135,
-    fallSpeedMax: 215,
-    weights: { star: 0.7, comet: 0.15, hazard: 0.15 },
-    blockers: Object.freeze([
-      {
-        lane: 1,
-        speed: 95,
-        width: 112,
-        height: 16,
-        patrolBounds: { minX: 160, maxX: 800 },
-      },
-    ]),
+    timeLimit: null,
+    spawnInterval: 1.55,
+    minSpacing: 145,
+    maxActiveDebris: 2,
+    fallSpeedMin: 78,
+    fallSpeedMax: 105,
+    weights: { star: 0.78, comet: 0.14, hazard: 0.08 },
+    blockers: Object.freeze([]),
     accentColor: '#22d3ee',
   },
   {

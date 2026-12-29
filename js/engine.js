@@ -1777,37 +1777,55 @@ export class GameEngine {
     if (this.spawnTimer > 0) return;
 
     const cfg = this.state.levelConfig;
-    this.spawnTimer += cfg.spawnInterval * (0.82 + Math.random() * 0.36);
+    this.spawnTimer += cfg.spawnInterval * (0.85 + Math.random() * 0.3);
 
-    const kind = pickSpawnKind(cfg);
+    let kind = pickSpawnKind(cfg);
+    if (
+      kind === 'hazard' &&
+      Number.isFinite(cfg.maxActiveDebris) &&
+      this.state.debris.length >= cfg.maxActiveDebris
+    ) {
+      kind = 'star';
+    }
+
     const speed =
       cfg.fallSpeedMin +
       Math.random() * (cfg.fallSpeedMax - cfg.fallSpeedMin) +
-      (kind === 'comet' ? 55 : 0);
+      (kind === 'comet' ? 35 : 0);
+
+    const radius = kind === 'hazard' ? 17 : kind === 'comet' ? 13 : 14;
+    const margin = radius + 56;
+    const minSpacing = cfg.minSpacing ?? 72;
+
+    // Pick a spawn X with generous horizontal spacing from upper-screen objects.
+    let x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
+    const upperObjects = [...this.state.valuables, ...this.state.debris].filter((o) => o.y < 220);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const candidate = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
+      const tooClose = upperObjects.some((o) => Math.abs(o.x - candidate) < minSpacing);
+      if (!tooClose) {
+        x = candidate;
+        break;
+      }
+    }
 
     if (kind === 'hazard') {
-      const radius = 17;
-      const margin = radius + 48;
-      const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
       const id = `DEB-${String(this._nextDebrisSeq++).padStart(2, '0')}`;
       this.state.debris.push(
         createDebris({
           id,
           x,
           y: -radius * 2,
-          vx: (Math.random() - 0.5) * 48,
+          vx: this.state.level === 1 ? 0 : (Math.random() - 0.5) * 48,
           vy: speed,
           radius,
           rotation: Math.random() * Math.PI * 2,
-          spin: (Math.random() - 0.5) * 2.4,
+          spin: (Math.random() - 0.5) * (this.state.level === 1 ? 1.2 : 2.4),
         }),
       );
       return;
     }
 
-    const radius = kind === 'comet' ? 13 : 14;
-    const margin = radius + 48;
-    const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
     const meta = pickValuableMetadata(kind);
     const seq = String(this._nextValuableSeq++).padStart(2, '0');
     const id = `${kind === 'comet' ? 'CMT' : 'STR'}-${seq}`;
