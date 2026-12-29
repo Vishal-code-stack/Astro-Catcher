@@ -1701,7 +1701,12 @@ export class GameEngine {
     }
 
     if (this.state.timeRemaining !== null) {
+      const prevCeil = Math.ceil(this.state.timeRemaining);
       this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+      const nextCeil = Math.ceil(this.state.timeRemaining);
+      if (nextCeil < prevCeil && nextCeil > 0 && nextCeil <= 10) {
+        this.audio.playTimerWarn?.(nextCeil <= 3);
+      }
       if (this.state.timeRemaining === 0) {
         this.state.failureReason = 'Time Expired';
         this._spawnPopup(this.state.player.x, this.state.player.y - 38, 'TIME EXPIRED', '#fb7185');

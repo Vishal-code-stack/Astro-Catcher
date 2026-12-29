@@ -115,14 +115,67 @@ export class AudioManager {
     osc.stop(now + duration + 0.02);
   }
 
-  // ---- Sound effect hooks (ready to enrich in later phases) ----
+  /**
+   * Play a short muffled low-pass noise + sub-bass thud (no external audio files).
+   * @param {number} [duration=0.22]
+   * @param {number} [gain=0.35]
+   */
+  _muffledThud(duration = 0.22, gain = 0.35) {
+    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') {
+      return;
+    }
 
-  playClick() {
-    this._tone({ type: 'triangle', startFreq: 520, endFreq: 680, duration: 0.06, gain: 0.25 });
+    const now = this.ctx.currentTime;
+
+    // Sub-bass body drop
+    const osc = this.ctx.createOscillator();
+    const oscEnv = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + duration);
+    oscEnv.gain.setValueAtTime(0.001, now);
+    oscEnv.gain.linearRampToValueAtTime(gain, now + 0.01);
+    oscEnv.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(oscEnv);
+    oscEnv.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+
+    // Filtered noise puff for hull crunch
+    const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * 0.14));
+    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, now);
+
+    const noiseGain = this.ctx.createGain();
+    noiseGain.gain.setValueAtTime(gain * 0.55, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(this.masterGain);
+    noise.start(now);
   }
 
+  // ---- Sound effect hooks (zero-dependency procedural synthesis) ----
+
+  playClick() {
+    this._tone({ type: 'triangle', startFreq: 520, endFreq: 680, duration: 0.055, gain: 0.22 });
+  }
+
+  /** Soft mechanical keypress click. */
   playTypeKey() {
-    this._tone({ type: 'square', startFreq: 760, endFreq: 920, duration: 0.035, gain: 0.1 });
+    this._tone({ type: 'triangle', startFreq: 1150, endFreq: 480, duration: 0.026, gain: 0.11 });
+    this._tone({ type: 'sine', startFreq: 320, endFreq: 180, duration: 0.02, gain: 0.08, delay: 0.004 });
   }
 
   playTypeError() {
@@ -150,22 +203,32 @@ export class AudioManager {
     }
   }
 
+  /** Rising harmonic chime on catch. */
   playCatch() {
-    this._tone({ type: 'sine', startFreq: 520, endFreq: 780, duration: 0.11, gain: 0.32 });
-    this._tone({ type: 'triangle', startFreq: 780, endFreq: 1040, duration: 0.12, gain: 0.18, delay: 0.04 });
+    this._tone({ type: 'sine', startFreq: 523.25, endFreq: 659.25, duration: 0.11, gain: 0.26 });
+    this._tone({ type: 'triangle', startFreq: 783.99, endFreq: 1046.5, duration: 0.14, gain: 0.2, delay: 0.045 });
   }
 
+  /** Brighter rising harmonic arpeggio on high-value comet catch. */
   playBonus() {
-    this._tone({ type: 'triangle', startFreq: 660, endFreq: 990, duration: 0.12, gain: 0.3 });
-    this._tone({ type: 'sine', startFreq: 990, endFreq: 1320, duration: 0.16, gain: 0.28, delay: 0.06 });
+    this._tone({ type: 'sine', startFreq: 587.33, endFreq: 880, duration: 0.11, gain: 0.26 });
+    this._tone({ type: 'triangle', startFreq: 880, endFreq: 1174.66, duration: 0.14, gain: 0.22, delay: 0.045 });
+    this._tone({ type: 'sine', startFreq: 1174.66, endFreq: 1567.98, duration: 0.16, gain: 0.16, delay: 0.09 });
   }
 
   playMiss() {
-    this._tone({ type: 'sine', startFreq: 300, endFreq: 180, duration: 0.18, gain: 0.26 });
+    this._tone({ type: 'sine', startFreq: 300, endFreq: 180, duration: 0.18, gain: 0.24 });
   }
 
+  /** Muffled thud on debris collision. */
   playHazard() {
-    this._tone({ type: 'sawtooth', startFreq: 190, endFreq: 65, duration: 0.26, gain: 0.34 });
+    this._muffledThud(0.24, 0.38);
+  }
+
+  /** Urgent radar beep for low countdown timer (final 10s). */
+  playTimerWarn(critical = false) {
+    const freq = critical ? 980 : 780;
+    this._tone({ type: 'sine', startFreq: freq, endFreq: freq * 0.92, duration: 0.08, gain: 0.16 });
   }
 
   playLevelComplete() {
