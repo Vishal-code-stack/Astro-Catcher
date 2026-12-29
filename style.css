@@ -503,44 +503,25 @@ body {
   background: rgba(2, 6, 18, 0.6);
 }
 
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.legend-shape {
+  font-size: 0.78rem;
+  line-height: 1;
   flex-shrink: 0;
 }
 
-.legend-gold {
-  border-color: rgba(251, 191, 36, 0.42);
+.legend-gold .legend-shape {
   color: var(--gold-bright);
+  text-shadow: 0 0 8px var(--gold);
 }
 
-.legend-gold .legend-dot {
-  background: var(--gold);
-  box-shadow: 0 0 10px var(--gold);
-}
-
-.legend-cyan {
-  border-color: rgba(34, 211, 238, 0.45);
+.legend-cyan .legend-shape {
   color: var(--cyan-bright);
+  text-shadow: 0 0 8px var(--cyan);
 }
 
-.legend-cyan .legend-dot {
-  background: var(--cyan);
-  box-shadow: 0 0 10px var(--cyan);
-}
-
-.legend-danger {
-  border-color: rgba(239, 68, 68, 0.45);
+.legend-danger .legend-shape {
   color: var(--danger-bright);
-}
-
-.legend-danger .legend-dot {
-  background: var(--amber);
-  border: 1.5px solid var(--danger);
-  border-radius: 2px;
-  transform: rotate(45deg);
-  box-shadow: 0 0 10px var(--danger);
+  text-shadow: 0 0 8px var(--danger);
 }
 
 .legend-val {
@@ -657,6 +638,10 @@ body {
   line-height: 1.85;
 }
 
+.controls-hint-compact {
+  margin: 0 0 20px;
+}
+
 kbd {
   display: inline-block;
   padding: 1px 6px;
@@ -755,7 +740,10 @@ kbd {
 }
 
 .buffer-typed {
-  color: var(--gold-bright);
+  color: #ffffff;
+  background: rgba(251, 191, 36, 0.24);
+  padding: 0 3px;
+  border-radius: 3px;
   text-shadow: 0 0 10px var(--gold-glow);
 }
 

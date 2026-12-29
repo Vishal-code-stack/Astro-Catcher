@@ -716,6 +716,16 @@ export class Renderer {
       ctx.fillStyle = PALETTE.amber;
       ctx.fillRect(bx - hw + 2, by - hh + 3, 3, b.height - 6);
       ctx.fillRect(bx + hw - 5, by - hh + 3, 3, b.height - 6);
+
+      // Distinct center diamond/star shape marker for colorblind accessibility
+      ctx.fillStyle = PALETTE.goldBright;
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 5);
+      ctx.lineTo(bx + 5, by);
+      ctx.lineTo(bx, by + 5);
+      ctx.lineTo(bx - 5, by);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -810,28 +820,32 @@ export class Renderer {
         ctx.shadowBlur = 0;
       }
 
-      // Crisp monospace promptText label with matched-prefix highlight
+      // Crisp monospace promptText label with high-contrast backing & matched-prefix highlight
       if (promptUpper && ey > -10) {
         const fontSize = isActive ? 11.5 : 10;
         const labelY = item.radius + 15;
         ctx.font = `700 ${fontSize}px ${MONO_FONT}`;
         ctx.textBaseline = 'top';
 
+        const fullW = typeof ctx.measureText === 'function' ? ctx.measureText(promptUpper).width : promptUpper.length * 7;
+        ctx.fillStyle = 'rgba(2, 6, 18, 0.82)';
+        roundedRectPath(ctx, -fullW / 2 - 5, labelY - 2, fullW + 10, fontSize + 4, 4);
+        ctx.fill();
+
         if ((matchesPrefix || (isActive && bufferUpper.length > 0)) && promptUpper.startsWith(bufferUpper)) {
           const typed = promptUpper.slice(0, bufferUpper.length);
           const rest = promptUpper.slice(bufferUpper.length);
-          const fullW = typeof ctx.measureText === 'function' ? ctx.measureText(promptUpper).width : promptUpper.length * 7;
           const typedW = typeof ctx.measureText === 'function' ? ctx.measureText(typed).width : typed.length * 7;
           const startX = -fullW / 2;
 
           ctx.textAlign = 'left';
-          ctx.fillStyle = PALETTE.goldBright;
+          ctx.fillStyle = '#ffffff';
           ctx.shadowColor = PALETTE.gold;
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = 10;
           ctx.fillText(typed, startX, labelY);
 
           ctx.shadowBlur = 0;
-          ctx.fillStyle = item.kind === 'comet' ? PALETTE.cyanBright : 'rgba(226, 232, 240, 0.75)';
+          ctx.fillStyle = item.kind === 'comet' ? PALETTE.cyanBright : PALETTE.goldBright;
           ctx.fillText(rest, startX + typedW, labelY);
         } else {
           ctx.textAlign = 'center';
@@ -839,7 +853,7 @@ export class Renderer {
             ? item.kind === 'comet'
               ? PALETTE.cyanBright
               : PALETTE.goldBright
-            : 'rgba(203, 213, 225, 0.72)';
+            : 'rgba(226, 232, 240, 0.85)';
           ctx.fillText(promptUpper, 0, labelY);
         }
       }
