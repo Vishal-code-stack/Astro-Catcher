@@ -652,8 +652,17 @@ export class Renderer {
       const hw = b.width / 2;
       const hh = b.height / 2;
 
+      // Subtle lane warning strip across patrolBounds
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.05)';
+      ctx.fillRect(
+        b.patrolBounds.minX,
+        by - hh - 4,
+        b.patrolBounds.maxX - b.patrolBounds.minX,
+        b.height + 8,
+      );
+
       // Subtle patrol rail guide across patrolBounds
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.2)';
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.24)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
@@ -762,9 +771,10 @@ export class Renderer {
       ctx.stroke();
       ctx.globalAlpha = dimmed ? 0.45 : 1;
 
-      // Active target corner lock reticle (gold/cyan highlight, double tick when buffer-locked)
+      // Active target corner lock reticle (pulsing brackets when locked)
       if (isActive) {
-        const box = item.radius + 13;
+        const pulse = bufferLocked ? 1 + 0.08 * Math.sin(time * 12) : 1;
+        const box = (item.radius + 13) * pulse;
         const arm = 6;
         ctx.strokeStyle = bufferLocked
           ? PALETTE.goldBright
@@ -772,6 +782,8 @@ export class Renderer {
             ? PALETTE.cyanBright
             : PALETTE.goldBright;
         ctx.lineWidth = bufferLocked ? 2 : 1.5;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = bufferLocked ? 10 : 4;
         for (const [sx, sy] of [
           [-1, -1],
           [1, -1],
@@ -784,6 +796,7 @@ export class Renderer {
           ctx.lineTo(sx * (box - arm), sy * box);
           ctx.stroke();
         }
+        ctx.shadowBlur = 0;
       }
 
       // Crisp monospace promptText label with matched-prefix highlight
@@ -878,6 +891,18 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(beam.fromX, beam.fromY, 4 + 6 * ratio, 0, Math.PI * 2);
       ctx.fill();
+
+      // Traveling glowing sparks along the tractor beam
+      for (let i = 0; i < 4; i++) {
+        const phase = (easeOut * 1.4 + i * 0.24) % 1;
+        const sx = lerp(beam.fromX, beam.toX, phase);
+        const sy = lerp(beam.fromY, beam.toY, phase);
+        ctx.globalAlpha = ratio * 0.9;
+        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : beam.color;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2 * ratio + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -922,6 +947,22 @@ export class Renderer {
       const ex = lerp(deb.prevX ?? deb.x, deb.x, alpha);
       const ey = lerp(deb.prevY ?? deb.y, deb.y, alpha);
       const erot = lerp(deb.prevRotation ?? deb.rotation, deb.rotation, alpha);
+
+      // Subtle incoming trajectory line for fast debris
+      const speed = Math.hypot(deb.vx || 0, deb.vy || 0);
+      if (speed > 185 && deb.deflectedTimer <= 0) {
+        const lookAhead = 0.55;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex + (deb.vx || 0) * lookAhead, ey + (deb.vy || 0) * lookAhead);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       ctx.save();
       ctx.translate(ex, ey);

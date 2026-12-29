@@ -1367,18 +1367,43 @@ export class GameEngine {
   /** @private — snap luminous energy tracker beam from Catcher to collected target */
   _spawnTrackerBeam(item) {
     const p = this.state.player;
+    const fromX = p.x;
+    const fromY = p.y - p.height * 0.35;
+    const color = item.kind === 'comet' ? '#22d3ee' : '#fbbf24';
+
     this.state.beams.push({
       id: item.id,
-      fromX: p.x,
-      fromY: p.y - p.height * 0.35,
+      fromX,
+      fromY,
       toX: item.x,
       toY: item.y,
-      color: item.kind === 'comet' ? '#22d3ee' : '#fbbf24',
+      color,
       life: ABILITY_CONFIG.BEAM_DURATION,
       maxLife: ABILITY_CONFIG.BEAM_DURATION,
       kind: item.kind,
       promptText: item.promptText,
     });
+
+    // Spawn glowing trail sparks along the tractor beam vector.
+    const sparkCount = 10;
+    for (let i = 1; i <= sparkCount; i++) {
+      const t = i / (sparkCount + 1);
+      const sx = fromX + (item.x - fromX) * t + (Math.random() - 0.5) * 10;
+      const sy = fromY + (item.y - fromY) * t + (Math.random() - 0.5) * 10;
+      const life = 0.22 + Math.random() * 0.2;
+      this.state.particles.push({
+        x: sx,
+        y: sy,
+        prevX: sx,
+        prevY: sy,
+        vx: (Math.random() - 0.5) * 45,
+        vy: (Math.random() - 0.5) * 45,
+        size: 1.8 + Math.random() * 2.2,
+        color: i % 2 === 0 ? '#ffffff' : color,
+        life,
+        maxLife: life,
+      });
+    }
   }
 
   /**
