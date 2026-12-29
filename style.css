@@ -192,6 +192,68 @@ body {
   background: var(--gold);
 }
 
+/* Compact entity & active-target telemetry strip */
+.hud-telemetry {
+  position: absolute;
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  background: rgba(3, 8, 20, 0.72);
+  border: 1px solid rgba(34, 211, 238, 0.22);
+  border-radius: var(--radius-xs);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 220ms var(--ease), visibility 220ms var(--ease);
+}
+
+.telemetry-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+}
+
+.telemetry-key {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.telemetry-val {
+  color: var(--cyan-bright);
+  font-weight: 700;
+}
+
+.telemetry-target .telemetry-val {
+  color: var(--gold-bright);
+}
+
+.telemetry-prompt .telemetry-val {
+  color: var(--cyan-bright);
+  text-shadow: 0 0 8px var(--cyan-glow);
+}
+
+.telemetry-danger .telemetry-val {
+  color: var(--danger-bright);
+}
+
+.telemetry-blocker .telemetry-val {
+  color: var(--amber);
+}
+
+.telemetry-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(34, 211, 238, 0.24);
+}
+
 .icon-btn {
   pointer-events: auto;
   display: inline-flex;
@@ -609,6 +671,18 @@ kbd {
   }
 
   .hud-state-pill {
+    display: none;
+  }
+
+  .hud-telemetry {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    gap: 7px;
+    padding: 3px 8px;
+    max-width: calc(100vw - 20px);
+    overflow: hidden;
+  }
+
+  .telemetry-prompt {
     display: none;
   }
 

@@ -5,7 +5,7 @@
  * and entity pipeline for Astro Catcher (Phase 4).
  */
 
-import { getLevelConfig, pickSpawnKind } from './levels.js';
+import { getLevelConfig, pickSpawnKind, pickValuableMetadata } from './levels.js';
 import { WORLD } from './render.js';
 
 /** Strict game states covering the full two-sector mission flow. */
@@ -72,6 +72,238 @@ export function isPlayingState(state) {
 /** @param {string} state */
 export function isIntroState(state) {
   return state === GameState.L1_INTRO || state === GameState.L2_INTRO;
+}
+
+// ============================================================================
+// Structured Entity Schemas & Factories (Phase 5)
+// ============================================================================
+
+/**
+ * @typedef {Object} Catcher
+ * @property {number} x
+ * @property {number} y
+ * @property {number} vx
+ * @property {number} vy
+ * @property {number} radius
+ * @property {string | null} activeTargetID
+ * @property {number} prevX
+ * @property {number} prevY
+ * @property {number} width
+ * @property {number} height
+ * @property {number} speed
+ */
+
+/**
+ * @typedef {Object} ValuableObject
+ * @property {string} id
+ * @property {'star' | 'comet'} kind
+ * @property {string} label
+ * @property {string} promptText
+ * @property {number} value
+ * @property {number} speed
+ * @property {number} ttl
+ * @property {number} maxTtl
+ * @property {number} x
+ * @property {number} y
+ * @property {number} prevX
+ * @property {number} prevY
+ * @property {number} vx
+ * @property {number} vy
+ * @property {number} radius
+ * @property {number} rotation
+ * @property {number} prevRotation
+ * @property {number} spin
+ */
+
+/**
+ * @typedef {Object} Debris
+ * @property {string} id
+ * @property {'hazard'} kind
+ * @property {number} x
+ * @property {number} y
+ * @property {number} prevX
+ * @property {number} prevY
+ * @property {number} vx
+ * @property {number} vy
+ * @property {number} radius
+ * @property {number} rotation
+ * @property {number} prevRotation
+ * @property {number} spin
+ */
+
+/**
+ * @typedef {Object} MovingBlocker
+ * @property {string} id
+ * @property {number} lane
+ * @property {number} speed
+ * @property {number} width
+ * @property {number} height
+ * @property {{ minX: number, maxX: number }} patrolBounds
+ * @property {number} x
+ * @property {number} y
+ * @property {number} prevX
+ * @property {number} prevY
+ * @property {1 | -1} dir
+ */
+
+/**
+ * @typedef {Object} HudState
+ * @property {number} score
+ * @property {number} goal
+ * @property {number} level
+ * @property {number} lives
+ * @property {string} phase
+ * @property {string | null} activeTargetID
+ * @property {string} activeTargetLabel
+ * @property {string} activePrompt
+ * @property {number} valuableCount
+ * @property {number} debrisCount
+ * @property {number} blockerCount
+ */
+
+/** Default vertical world Y positions for blocker patrol lanes. */
+export const BLOCKER_LANES = Object.freeze({
+  1: 210,
+  2: 340,
+  3: 430,
+});
+
+/**
+ * Build a validated Catcher craft entity.
+ * @param {Partial<Catcher>} [overrides={}]
+ * @returns {Catcher}
+ */
+export function createCatcher(overrides = {}) {
+  const x = Number.isFinite(overrides.x) ? overrides.x : WORLD.width / 2;
+  const y = Number.isFinite(overrides.y) ? overrides.y : WORLD.height - 62;
+  return {
+    x,
+    y,
+    vx: Number.isFinite(overrides.vx) ? overrides.vx : 0,
+    vy: Number.isFinite(overrides.vy) ? overrides.vy : 0,
+    radius: Number.isFinite(overrides.radius) ? overrides.radius : 34,
+    activeTargetID: overrides.activeTargetID ?? null,
+    prevX: x,
+    prevY: y,
+    width: Number.isFinite(overrides.width) ? overrides.width : 96,
+    height: Number.isFinite(overrides.height) ? overrides.height : 28,
+    speed: Number.isFinite(overrides.speed) ? overrides.speed : 580,
+  };
+}
+
+/**
+ * Build a validated Valuable Space Object entity.
+ * @param {Partial<ValuableObject> & { id: string }} data
+ * @returns {ValuableObject}
+ */
+export function createValuableObject(data) {
+  const kind = data.kind === 'comet' ? 'comet' : 'star';
+  const speed = Number.isFinite(data.speed) ? Math.max(0, data.speed) : 160;
+  const ttl = Number.isFinite(data.ttl) ? Math.max(0.1, data.ttl) : 8;
+  const x = Number.isFinite(data.x) ? data.x : WORLD.width / 2;
+  const y = Number.isFinite(data.y) ? data.y : -30;
+  const rotation = Number.isFinite(data.rotation) ? data.rotation : 0;
+  return {
+    id: String(data.id),
+    kind,
+    label: data.label ? String(data.label) : kind === 'comet' ? 'COMET' : 'STAR',
+    promptText: data.promptText ? String(data.promptText) : 'ORBIT',
+    value: Number.isFinite(data.value) ? data.value : kind === 'comet' ? 25 : 10,
+    speed,
+    ttl,
+    maxTtl: Number.isFinite(data.maxTtl) ? Math.max(ttl, data.maxTtl) : ttl,
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    vx: Number.isFinite(data.vx) ? data.vx : 0,
+    vy: Number.isFinite(data.vy) ? data.vy : speed,
+    radius: Number.isFinite(data.radius) ? data.radius : kind === 'comet' ? 13 : 14,
+    rotation,
+    prevRotation: rotation,
+    spin: Number.isFinite(data.spin) ? data.spin : 0,
+  };
+}
+
+/**
+ * Build a validated Debris entity.
+ * @param {Partial<Debris> & { id?: string }} data
+ * @returns {Debris}
+ */
+export function createDebris(data = {}) {
+  const x = Number.isFinite(data.x) ? data.x : WORLD.width / 2;
+  const y = Number.isFinite(data.y) ? data.y : -34;
+  const rotation = Number.isFinite(data.rotation) ? data.rotation : 0;
+  return {
+    id: data.id ? String(data.id) : 'DEB-0',
+    kind: 'hazard',
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    vx: Number.isFinite(data.vx) ? data.vx : 0,
+    vy: Number.isFinite(data.vy) ? data.vy : 180,
+    radius: Number.isFinite(data.radius) ? data.radius : 17,
+    rotation,
+    prevRotation: rotation,
+    spin: Number.isFinite(data.spin) ? data.spin : 1.2,
+  };
+}
+
+/**
+ * Build a validated Moving Blocker entity bound to a patrol lane.
+ * @param {Partial<MovingBlocker> & { id?: string, patrolBounds: { minX: number, maxX: number } }} data
+ * @returns {MovingBlocker}
+ */
+export function createBlocker(data) {
+  const lane = Number.isFinite(data.lane) ? Math.max(1, Math.floor(data.lane)) : 1;
+  const width = Number.isFinite(data.width) ? Math.max(24, data.width) : 112;
+  const height = Number.isFinite(data.height) ? Math.max(8, data.height) : 16;
+  const minX = Math.max(width / 2 + 12, data.patrolBounds?.minX ?? 120);
+  const maxX = Math.min(WORLD.width - width / 2 - 12, data.patrolBounds?.maxX ?? WORLD.width - 120);
+  const safeMin = Math.min(minX, maxX);
+  const safeMax = Math.max(minX, maxX);
+  const dir = data.dir === -1 ? -1 : lane % 2 === 0 ? -1 : 1;
+  const x = Number.isFinite(data.x)
+    ? Math.min(Math.max(data.x, safeMin), safeMax)
+    : dir === 1
+      ? safeMin
+      : safeMax;
+  const y = Number.isFinite(data.y) ? data.y : (BLOCKER_LANES[lane] ?? 210);
+  return {
+    id: data.id ? String(data.id) : `BLK-${lane}`,
+    lane,
+    speed: Number.isFinite(data.speed) ? Math.max(0, data.speed) : 100,
+    width,
+    height,
+    patrolBounds: { minX: safeMin, maxX: safeMax },
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    dir,
+  };
+}
+
+/**
+ * Build a normalized HUD tracking snapshot.
+ * @param {Partial<HudState>} [overrides={}]
+ * @returns {HudState}
+ */
+export function createHudState(overrides = {}) {
+  return {
+    score: overrides.score ?? 0,
+    goal: overrides.goal ?? 100,
+    level: overrides.level ?? 1,
+    lives: overrides.lives ?? 3,
+    phase: overrides.phase ?? GameState.TITLE,
+    activeTargetID: overrides.activeTargetID ?? null,
+    activeTargetLabel: overrides.activeTargetLabel ?? '',
+    activePrompt: overrides.activePrompt ?? '',
+    valuableCount: overrides.valuableCount ?? 0,
+    debrisCount: overrides.debrisCount ?? 0,
+    blockerCount: overrides.blockerCount ?? 0,
+  };
 }
 
 /**
@@ -206,6 +438,11 @@ export class GameEngine {
     /** @type {Array<{ id: number, remaining: number, callback: () => void, repeat: number | null }>} */
     this._timers = [];
 
+    // Monotonic ID counters for spawned entities.
+    this._nextValuableSeq = 1;
+    this._nextDebrisSeq = 1;
+    this._lastHudSignature = '';
+
     this._telemetry = {
       frameCount: 0,
       tickCount: 0,
@@ -221,33 +458,28 @@ export class GameEngine {
       pointerX: null,
     };
 
-    const startX = WORLD.width / 2;
-    const startY = WORLD.height - 62;
-
+    const level1 = getLevelConfig(1);
     this.state = {
       phase: GameState.TITLE,
       time: 0,
       tick: 0,
       score: 0,
-      lives: 3,
+      lives: level1.startingLives,
       level: 1,
-      levelConfig: getLevelConfig(1),
+      levelConfig: level1,
       inputLocked: true,
       transitionLockDuration: 0,
       transitionLockRemaining: 0,
-      player: {
-        x: startX,
-        y: startY,
-        prevX: startX,
-        prevY: startY,
-        vx: 0,
-        width: 96,
-        height: 28,
-        speed: 580,
-      },
-      entities: [],
+      player: createCatcher({ x: WORLD.width / 2, y: WORLD.height - 62 }),
+      /** @type {ValuableObject[]} */
+      valuables: [],
+      /** @type {Debris[]} */
+      debris: [],
+      /** @type {MovingBlocker[]} */
+      blockers: [],
       particles: [],
       popups: [],
+      hud: createHudState({ goal: level1.targetScore, lives: level1.startingLives }),
     };
 
     this._fsm = new GameStateMachine({
@@ -295,15 +527,18 @@ export class GameEngine {
           this._pausedFrom = null;
           this.clearTimers();
           this.resetInput();
-          this.state.entities = [];
+          this.state.valuables = [];
+          this.state.debris = [];
+          this.state.blockers = [];
           this.state.particles = [];
           this.state.popups = [];
+          this.state.player.activeTargetID = null;
           this.state.level = 1;
           this.state.levelConfig = getLevelConfig(1);
           this._engageLock(0, true);
           this.resetClock();
           this._emitState();
-          this._emitHud();
+          this._emitHud(true);
           this._emitTelemetry();
         },
         onExit: () => {
@@ -663,14 +898,27 @@ export class GameEngine {
   /** @private */
   _resetRound() {
     this.clearTimers();
-    this.state.entities = [];
+    this.state.valuables = [];
+    this.state.debris = [];
     this.state.particles = [];
     this.state.popups = [];
+    this.state.blockers = (this.state.levelConfig.blockers || []).map((spec, idx) =>
+      createBlocker({
+        id: `BLK-${this.state.level}-${idx + 1}`,
+        lane: spec.lane,
+        speed: spec.speed,
+        width: spec.width,
+        height: spec.height,
+        patrolBounds: spec.patrolBounds,
+      }),
+    );
     this.spawnTimer = 0.45;
     this.resetInput();
     this.state.player.x = WORLD.width / 2;
     this.state.player.prevX = WORLD.width / 2;
     this.state.player.vx = 0;
+    this.state.player.vy = 0;
+    this.state.player.activeTargetID = null;
     this._syncPlayerBounds();
   }
 
@@ -704,10 +952,21 @@ export class GameEngine {
     p.prevX = p.x;
     p.prevY = p.y;
 
-    for (const e of this.state.entities) {
-      e.prevX = e.x;
-      e.prevY = e.y;
-      e.prevRotation = e.rotation;
+    for (const v of this.state.valuables) {
+      v.prevX = v.x;
+      v.prevY = v.y;
+      v.prevRotation = v.rotation;
+    }
+
+    for (const d of this.state.debris) {
+      d.prevX = d.x;
+      d.prevY = d.y;
+      d.prevRotation = d.rotation;
+    }
+
+    for (const b of this.state.blockers) {
+      b.prevX = b.x;
+      b.prevY = b.y;
     }
 
     for (const part of this.state.particles) {
@@ -745,8 +1004,14 @@ export class GameEngine {
 
     this._updateTimers(dt);
     this._updatePlayer(dt);
+    this._updateBlockers(dt);
     this._updateSpawner(dt);
-    this._updateEntities(dt);
+    this._updateValuables(dt);
+    if (!isPlayingState(this.state.phase)) return;
+    this._updateDebris(dt);
+    if (!isPlayingState(this.state.phase)) return;
+    this._syncActiveTarget();
+    this._emitHud();
   }
 
   /** @private */
@@ -797,6 +1062,20 @@ export class GameEngine {
     p.x = Math.min(Math.max(p.x + p.vx * dt, minX), maxX);
   }
 
+  /** @private — patrol blockers deterministically inside patrolBounds */
+  _updateBlockers(dt) {
+    for (const b of this.state.blockers) {
+      b.x += b.dir * b.speed * dt;
+      if (b.x <= b.patrolBounds.minX) {
+        b.x = b.patrolBounds.minX;
+        b.dir = 1;
+      } else if (b.x >= b.patrolBounds.maxX) {
+        b.x = b.patrolBounds.maxX;
+        b.dir = -1;
+      }
+    }
+  }
+
   /** @private */
   _updateSpawner(dt) {
     this.spawnTimer -= dt;
@@ -806,92 +1085,177 @@ export class GameEngine {
     this.spawnTimer += cfg.spawnInterval * (0.82 + Math.random() * 0.36);
 
     const kind = pickSpawnKind(cfg);
-    const radius = kind === 'comet' ? 13 : kind === 'hazard' ? 17 : 14;
-    const margin = radius + 48;
-    const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
-    const y = -radius * 2;
-    const rotation = Math.random() * Math.PI * 2;
     const speed =
       cfg.fallSpeedMin +
       Math.random() * (cfg.fallSpeedMax - cfg.fallSpeedMin) +
       (kind === 'comet' ? 55 : 0);
 
-    this.state.entities.push({
-      kind,
-      x,
-      y,
-      prevX: x,
-      prevY: y,
-      radius,
-      vy: speed,
-      rotation,
-      prevRotation: rotation,
-      spin: (Math.random() - 0.5) * (kind === 'hazard' ? 2.4 : 1.4),
-      points: kind === 'comet' ? 25 : kind === 'star' ? 10 : 0,
-    });
+    if (kind === 'hazard') {
+      const radius = 17;
+      const margin = radius + 48;
+      const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
+      const id = `DEB-${String(this._nextDebrisSeq++).padStart(2, '0')}`;
+      this.state.debris.push(
+        createDebris({
+          id,
+          x,
+          y: -radius * 2,
+          vx: (Math.random() - 0.5) * 48,
+          vy: speed,
+          radius,
+          rotation: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 2.4,
+        }),
+      );
+      return;
+    }
+
+    const radius = kind === 'comet' ? 13 : 14;
+    const margin = radius + 48;
+    const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
+    const meta = pickValuableMetadata(kind);
+    const seq = String(this._nextValuableSeq++).padStart(2, '0');
+    const id = `${kind === 'comet' ? 'CMT' : 'STR'}-${seq}`;
+    const ttl = Math.max(3.5, Math.min(10, (WORLD.height + 80) / speed + 1.2));
+
+    this.state.valuables.push(
+      createValuableObject({
+        id,
+        kind,
+        label: meta.label,
+        promptText: meta.promptText,
+        value: kind === 'comet' ? 25 : 10,
+        speed,
+        ttl,
+        maxTtl: ttl,
+        x,
+        y: -radius * 2,
+        vx: 0,
+        vy: speed,
+        radius,
+        rotation: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 1.4,
+      }),
+    );
   }
 
   /** @private */
-  _updateEntities(dt) {
+  _updateValuables(dt) {
     const p = this.state.player;
     const remaining = [];
 
-    for (const entity of this.state.entities) {
-      entity.y += entity.vy * dt;
-      entity.rotation += entity.spin * dt;
+    for (const item of this.state.valuables) {
+      item.x += item.vx * dt;
+      item.y += item.vy * dt;
+      item.rotation += item.spin * dt;
+      item.ttl -= dt;
 
-      const hitX = Math.abs(entity.x - p.x) <= p.width * 0.52 + entity.radius * 0.65;
-      const hitY = Math.abs(entity.y - p.y) <= p.height * 0.65 + entity.radius * 0.65;
+      if (item.ttl <= 0) {
+        this._spawnPopup(item.x, Math.max(24, item.y), 'EXPIRED', '#7c93ad');
+        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        continue;
+      }
+
+      const hitX = Math.abs(item.x - p.x) <= p.width * 0.52 + item.radius * 0.65;
+      const hitY = Math.abs(item.y - p.y) <= p.height * 0.65 + item.radius * 0.65;
 
       if (hitX && hitY) {
-        this._handleCatch(entity);
+        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        this._handleValuableCatch(item);
         if (!isPlayingState(this.state.phase)) return;
         continue;
       }
 
-      if (entity.y - entity.radius > WORLD.height + 16) {
-        if (entity.kind !== 'hazard') {
-          this.audio.playMiss();
-        }
+      if (item.y - item.radius > WORLD.height + 16) {
+        if (p.activeTargetID === item.id) p.activeTargetID = null;
+        this.audio.playMiss();
         continue;
       }
 
-      remaining.push(entity);
+      remaining.push(item);
     }
 
-    this.state.entities = remaining;
+    this.state.valuables = remaining;
   }
 
   /** @private */
-  _handleCatch(entity) {
-    if (entity.kind === 'hazard') {
-      this.state.lives = Math.max(0, this.state.lives - 1);
-      this.audio.playHazard();
-      this._spawnBurst(entity.x, entity.y, '#ef4444', 10);
-      this._spawnBurst(entity.x, entity.y, '#f59e0b', 6);
-      this._spawnPopup(entity.x, entity.y - 12, 'BREACH -1', '#fb7185');
-      this._emitHud();
+  _updateDebris(dt) {
+    const p = this.state.player;
+    const remaining = [];
 
-      if (this.state.lives <= 0) {
-        this._fsm.transition(GameState.LOSE);
+    for (const deb of this.state.debris) {
+      deb.x += deb.vx * dt;
+      deb.y += deb.vy * dt;
+      deb.rotation += deb.spin * dt;
+
+      // Gentle horizontal deflection off orbital frame walls.
+      const minX = deb.radius + 24;
+      const maxX = WORLD.width - deb.radius - 24;
+      if (deb.x < minX) {
+        deb.x = minX;
+        deb.vx = Math.abs(deb.vx);
+      } else if (deb.x > maxX) {
+        deb.x = maxX;
+        deb.vx = -Math.abs(deb.vx);
       }
+
+      const hitX = Math.abs(deb.x - p.x) <= p.width * 0.52 + deb.radius * 0.65;
+      const hitY = Math.abs(deb.y - p.y) <= p.height * 0.65 + deb.radius * 0.65;
+
+      if (hitX && hitY) {
+        this._handleDebrisHit(deb);
+        if (!isPlayingState(this.state.phase)) return;
+        continue;
+      }
+
+      if (deb.y - deb.radius > WORLD.height + 16) {
+        continue;
+      }
+
+      remaining.push(deb);
+    }
+
+    this.state.debris = remaining;
+  }
+
+  /** @private — keep catcher activeTargetID locked on the lowest-TTL active valuable */
+  _syncActiveTarget() {
+    const p = this.state.player;
+    const current = p.activeTargetID
+      ? this.state.valuables.find((v) => v.id === p.activeTargetID)
+      : null;
+    if (current) return;
+
+    if (this.state.valuables.length === 0) {
+      p.activeTargetID = null;
       return;
     }
 
-    this.state.score += entity.points;
-    if (entity.kind === 'comet') {
+    let next = this.state.valuables[0];
+    for (let i = 1; i < this.state.valuables.length; i++) {
+      if (this.state.valuables[i].ttl < next.ttl) {
+        next = this.state.valuables[i];
+      }
+    }
+    p.activeTargetID = next.id;
+  }
+
+  /** @private */
+  _handleValuableCatch(item) {
+    this.state.score += item.value;
+    if (item.kind === 'comet') {
       this.audio.playBonus();
-      this._spawnBurst(entity.x, entity.y, '#22d3ee', 10);
-      this._spawnBurst(entity.x, entity.y, '#a5f3fc', 5);
-      this._spawnPopup(entity.x, entity.y - 10, `+${entity.points}`, '#a5f3fc');
+      this._spawnBurst(item.x, item.y, '#22d3ee', 10);
+      this._spawnBurst(item.x, item.y, '#a5f3fc', 5);
+      this._spawnPopup(item.x, item.y - 10, `+${item.value}`, '#a5f3fc');
     } else {
       this.audio.playCatch();
-      this._spawnBurst(entity.x, entity.y, '#fbbf24', 8);
-      this._spawnBurst(entity.x, entity.y, '#fde68a', 4);
-      this._spawnPopup(entity.x, entity.y - 10, `+${entity.points}`, '#fde68a');
+      this._spawnBurst(item.x, item.y, '#fbbf24', 8);
+      this._spawnBurst(item.x, item.y, '#fde68a', 4);
+      this._spawnPopup(item.x, item.y - 10, `+${item.value}`, '#fde68a');
     }
 
-    this._emitHud();
+    this._emitHud(true);
 
     if (this.state.score >= this.state.levelConfig.targetScore) {
       if (this.state.phase === GameState.PLAYING_L1) {
@@ -899,6 +1263,20 @@ export class GameEngine {
       } else if (this.state.phase === GameState.PLAYING_L2) {
         this._fsm.transition(GameState.WIN);
       }
+    }
+  }
+
+  /** @private */
+  _handleDebrisHit(deb) {
+    this.state.lives = Math.max(0, this.state.lives - 1);
+    this.audio.playHazard();
+    this._spawnBurst(deb.x, deb.y, '#ef4444', 10);
+    this._spawnBurst(deb.x, deb.y, '#f59e0b', 6);
+    this._spawnPopup(deb.x, deb.y - 12, 'BREACH -1', '#fb7185');
+    this._emitHud(true);
+
+    if (this.state.lives <= 0) {
+      this._fsm.transition(GameState.LOSE);
     }
   }
 
@@ -982,15 +1360,43 @@ export class GameEngine {
     });
   }
 
-  /** @private */
-  _emitHud() {
-    this.onHudChange({
+  /** @private — emit structured HUD state only when tracked fields change */
+  _emitHud(force = false) {
+    const active = this.state.player.activeTargetID
+      ? this.state.valuables.find((v) => v.id === this.state.player.activeTargetID)
+      : null;
+
+    const hud = createHudState({
       score: this.state.score,
       goal: this.state.levelConfig.targetScore,
       level: this.state.level,
       lives: this.state.lives,
       phase: this.state.phase,
+      activeTargetID: active ? active.id : null,
+      activeTargetLabel: active ? active.label : '',
+      activePrompt: active ? active.promptText : '',
+      valuableCount: this.state.valuables.length,
+      debrisCount: this.state.debris.length,
+      blockerCount: this.state.blockers.length,
     });
+
+    const sig = [
+      hud.score,
+      hud.goal,
+      hud.level,
+      hud.lives,
+      hud.phase,
+      hud.activeTargetID || '',
+      hud.activePrompt,
+      hud.valuableCount,
+      hud.debrisCount,
+      hud.blockerCount,
+    ].join('|');
+
+    if (!force && sig === this._lastHudSignature) return;
+    this._lastHudSignature = sig;
+    this.state.hud = hud;
+    this.onHudChange(hud);
   }
 
   /** @private */

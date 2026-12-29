@@ -184,7 +184,7 @@ export class Renderer {
   _computePlayfieldLayout() {
     const isNarrow = this.width < 640;
     const sidePad = isNarrow ? 12 : 28;
-    const topPad = isNarrow ? 64 : 74;
+    const topPad = isNarrow ? 80 : 88;
     const bottomPad = isNarrow ? 42 : 46;
 
     const availW = Math.max(120, this.width - sidePad * 2);
@@ -292,10 +292,18 @@ export class Renderer {
     ctx.translate(playfield.x, playfield.y);
     ctx.scale(playfield.scale, playfield.scale);
 
+    const valuables = state.valuables || [];
+    const debris = state.debris || [];
+    const blockers = state.blockers || [];
+    const activeTargetID = state.player.activeTargetID || null;
+
     this._drawOrbitalGrid(ctx, accent, state.time, state.level, state.phase);
     this._drawOrbitalTrack(ctx, state.player.y, px, accent);
-    this._drawIncomingWarnings(ctx, state.entities, state.time);
-    this._drawEntities(ctx, state.entities, t, state.time);
+    this._drawBlockers(ctx, blockers, t);
+    this._drawTargetLink(ctx, state.player, valuables, activeTargetID, t);
+    this._drawIncomingWarnings(ctx, debris, state.time);
+    this._drawValuables(ctx, valuables, activeTargetID, t, state.time);
+    this._drawDebris(ctx, debris, t, state.time);
     this._drawPlayer(ctx, state.player, accent, state.time, t);
     this._drawParticles(ctx, state.particles, t);
     this._drawPopups(ctx, state.popups, t);
@@ -603,26 +611,170 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** @private */
-  _drawEntities(ctx, entities, alpha, time) {
-    if (!entities || entities.length === 0) return;
+  /** @private — render patrolling lane blockers with patrolBounds rails */
+  _drawBlockers(ctx, blockers, alpha) {
+    if (!blockers || blockers.length === 0) return;
 
-    for (const entity of entities) {
-      const ex = lerp(entity.prevX ?? entity.x, entity.x, alpha);
-      const ey = lerp(entity.prevY ?? entity.y, entity.y, alpha);
-      const erot = lerp(entity.prevRotation ?? entity.rotation, entity.rotation, alpha);
+    ctx.save();
+    for (const b of blockers) {
+      const bx = lerp(b.prevX ?? b.x, b.x, alpha);
+      const by = lerp(b.prevY ?? b.y, b.y, alpha);
+      const hw = b.width / 2;
+      const hh = b.height / 2;
+
+      // Subtle patrol rail guide across patrolBounds
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.2)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(b.patrolBounds.minX, by);
+      ctx.lineTo(b.patrolBounds.maxX, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Bound endpoint ticks
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(b.patrolBounds.minX, by - 5);
+      ctx.lineTo(b.patrolBounds.minX, by + 5);
+      ctx.moveTo(b.patrolBounds.maxX, by - 5);
+      ctx.lineTo(b.patrolBounds.maxX, by + 5);
+      ctx.stroke();
+
+      // Armored blocker body
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = PALETTE.amber;
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = 'rgba(245, 158, 11, 0.35)';
+      ctx.shadowBlur = 10;
+      roundedRectPath(ctx, bx - hw, by - hh, b.width, b.height, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Inner warning stripes
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+      ctx.lineWidth = 1.5;
+      for (let sx = -hw + 12; sx < hw - 8; sx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(bx + sx, by + hh - 3);
+        ctx.lineTo(bx + sx + 6, by - hh + 3);
+        ctx.stroke();
+      }
+
+      // Glowing endcaps
+      ctx.fillStyle = PALETTE.amber;
+      ctx.fillRect(bx - hw + 2, by - hh + 3, 3, b.height - 6);
+      ctx.fillRect(bx + hw - 5, by - hh + 3, 3, b.height - 6);
+    }
+    ctx.restore();
+  }
+
+  /** @private — faint targeting line from Catcher to activeTargetID */
+  _drawTargetLink(ctx, player, valuables, activeTargetID, alpha) {
+    if (!activeTargetID || valuables.length === 0) return;
+    const target = valuables.find((v) => v.id === activeTargetID);
+    if (!target || target.y < 0) return;
+
+    const px = lerp(player.prevX ?? player.x, player.x, alpha);
+    const py = lerp(player.prevY ?? player.y, player.y, alpha);
+    const tx = lerp(target.prevX ?? target.x, target.x, alpha);
+    const ty = lerp(target.prevY ?? target.y, target.y, alpha);
+
+    ctx.save();
+    ctx.strokeStyle = target.kind === 'comet' ? 'rgba(34, 211, 238, 0.2)' : 'rgba(251, 191, 36, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(px, py - player.height * 0.4);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /** @private — render valuable space objects with TTL arcs, prompts, and active lock reticle */
+  _drawValuables(ctx, valuables, activeTargetID, alpha, time) {
+    if (!valuables || valuables.length === 0) return;
+
+    for (const item of valuables) {
+      const ex = lerp(item.prevX ?? item.x, item.x, alpha);
+      const ey = lerp(item.prevY ?? item.y, item.y, alpha);
+      const erot = lerp(item.prevRotation ?? item.rotation, item.rotation, alpha);
+      const isActive = item.id === activeTargetID;
+      const ttlRatio = item.maxTtl > 0 ? Math.max(0, Math.min(1, item.ttl / item.maxTtl)) : 1;
 
       ctx.save();
       ctx.translate(ex, ey);
 
-      if (entity.kind === 'star') {
-        this._drawGoldStarToken(ctx, entity.radius, erot, time);
-      } else if (entity.kind === 'comet') {
-        this._drawCyanCometToken(ctx, entity.radius, time);
+      // Token geometry
+      ctx.save();
+      if (item.kind === 'comet') {
+        this._drawCyanCometToken(ctx, item.radius, time);
       } else {
-        this._drawDebrisToken(ctx, entity.radius, erot, time);
+        this._drawGoldStarToken(ctx, item.radius, erot, time);
+      }
+      ctx.restore();
+
+      // Thin TTL drain arc around token
+      const arcR = item.radius + 9;
+      ctx.strokeStyle = ttlRatio < 0.32 ? PALETTE.amber : item.kind === 'comet' ? PALETTE.cyan : PALETTE.gold;
+      ctx.globalAlpha = isActive ? 0.9 : 0.45;
+      ctx.lineWidth = isActive ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.arc(0, 0, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ttlRatio);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Active target corner lock reticle
+      if (isActive) {
+        const box = item.radius + 13;
+        const arm = 6;
+        ctx.strokeStyle = item.kind === 'comet' ? PALETTE.cyanBright : PALETTE.goldBright;
+        ctx.lineWidth = 1.6;
+        for (const [sx, sy] of [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ]) {
+          ctx.beginPath();
+          ctx.moveTo(sx * box, sy * (box - arm));
+          ctx.lineTo(sx * box, sy * box);
+          ctx.lineTo(sx * (box - arm), sy * box);
+          ctx.stroke();
+        }
       }
 
+      // Crisp monospace promptText label below valuable object
+      if (item.promptText && ey > -10) {
+        ctx.font = `700 ${isActive ? 11 : 10}px ${MONO_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = isActive
+          ? item.kind === 'comet'
+            ? PALETTE.cyanBright
+            : PALETTE.goldBright
+          : 'rgba(203, 213, 225, 0.72)';
+        ctx.fillText(item.promptText, 0, item.radius + 15);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /** @private — render warning amber/red debris tokens */
+  _drawDebris(ctx, debris, alpha, time) {
+    if (!debris || debris.length === 0) return;
+
+    for (const deb of debris) {
+      const ex = lerp(deb.prevX ?? deb.x, deb.x, alpha);
+      const ey = lerp(deb.prevY ?? deb.y, deb.y, alpha);
+      const erot = lerp(deb.prevRotation ?? deb.rotation, deb.rotation, alpha);
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      this._drawDebrisToken(ctx, deb.radius, erot, time);
       ctx.restore();
     }
   }

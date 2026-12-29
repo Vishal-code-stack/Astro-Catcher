@@ -66,10 +66,35 @@
       </div>
     </header>
 
+    <!-- Compact entity & active-target HUD telemetry bar -->
+    <aside id="hud-telemetry" class="hud-telemetry hidden" aria-label="Target and entity tracking">
+      <div class="telemetry-item telemetry-target">
+        <span class="telemetry-key">TGT</span>
+        <span id="hud-target-id" class="telemetry-val">NONE</span>
+      </div>
+      <div class="telemetry-item telemetry-prompt">
+        <span class="telemetry-key">PROMPT</span>
+        <span id="hud-target-prompt" class="telemetry-val">---</span>
+      </div>
+      <div class="telemetry-sep" aria-hidden="true"></div>
+      <div class="telemetry-item">
+        <span class="telemetry-key">OBJ</span>
+        <span id="hud-count-valuables" class="telemetry-val">0</span>
+      </div>
+      <div class="telemetry-item telemetry-danger">
+        <span class="telemetry-key">DEB</span>
+        <span id="hud-count-debris" class="telemetry-val">0</span>
+      </div>
+      <div class="telemetry-item telemetry-blocker">
+        <span class="telemetry-key">BLK</span>
+        <span id="hud-count-blockers" class="telemetry-val">0</span>
+      </div>
+    </aside>
+
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 4 &bull; Game State Machine</p>
+        <p class="eyebrow">Phase 5 &bull; Entity Schemas &amp; HUD</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.

@@ -22,11 +22,17 @@ function bootstrap() {
 
   const ui = {
     hud: getElement('hud'),
+    hudTelemetry: getElement('hud-telemetry'),
     hudScore: getElement('hud-score'),
     hudGoal: getElement('hud-goal'),
     hudLevel: getElement('hud-level'),
     hudState: getElement('hud-state'),
     hudLives: getElement('hud-lives'),
+    hudTargetId: getElement('hud-target-id'),
+    hudTargetPrompt: getElement('hud-target-prompt'),
+    hudCountValuables: getElement('hud-count-valuables'),
+    hudCountDebris: getElement('hud-count-debris'),
+    hudCountBlockers: getElement('hud-count-blockers'),
 
     overlayMenu: getElement('overlay-menu'),
     overlayIntro: getElement('overlay-intro'),
@@ -122,6 +128,7 @@ function bootstrap() {
         isIntroState(phase) || isPlayingState(phase) || phase === GameState.PAUSED;
 
       toggleOverlay(ui.hud, showHud);
+      toggleOverlay(ui.hudTelemetry, isPlayingState(phase) || phase === GameState.PAUSED);
       toggleOverlay(ui.overlayMenu, phase === GameState.TITLE);
       toggleOverlay(ui.overlayIntro, isIntroState(phase));
       toggleOverlay(ui.overlayPause, phase === GameState.PAUSED);
@@ -153,12 +160,18 @@ function bootstrap() {
         ui.finalLevel.textContent = String(snapshot.level);
       }
     },
-    onHudChange({ score, goal, level, lives, phase }) {
-      ui.hudScore.textContent = String(score);
-      ui.hudGoal.textContent = String(goal);
-      ui.hudLevel.textContent = String(level);
-      ui.hudLives.textContent = String(lives);
-      if (phase) ui.hudState.textContent = phase;
+    onHudChange(hud) {
+      ui.hudScore.textContent = String(hud.score);
+      ui.hudGoal.textContent = String(hud.goal);
+      ui.hudLevel.textContent = String(hud.level);
+      ui.hudLives.textContent = String(hud.lives);
+      if (hud.phase) ui.hudState.textContent = hud.phase;
+
+      ui.hudTargetId.textContent = hud.activeTargetID || 'SCANNING';
+      ui.hudTargetPrompt.textContent = hud.activePrompt || '---';
+      ui.hudCountValuables.textContent = String(hud.valuableCount ?? 0);
+      ui.hudCountDebris.textContent = String(hud.debrisCount ?? 0);
+      ui.hudCountBlockers.textContent = String(hud.blockerCount ?? 0);
     },
     onTransitionLock: syncTransitionLockUI,
     onStatus(text) {
