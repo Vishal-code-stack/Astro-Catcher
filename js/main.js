@@ -89,6 +89,15 @@ function bootstrap() {
 
     btnRetry: /** @type {HTMLButtonElement} */ (getElement('btn-retry')),
     btnGoMenu: /** @type {HTMLButtonElement} */ (getElement('btn-go-menu')),
+
+    debugOverlay: getElement('debug-overlay'),
+    debugReadout: getElement('debug-readout'),
+    btnDebugToggle: getElement('btn-debug-toggle'),
+    btnDebugHitboxes: getElement('btn-debug-hitboxes'),
+    btnDbgL1Win: getElement('btn-dbg-l1-win'),
+    btnDbgL2Win: getElement('btn-dbg-l2-win'),
+    btnDbgLoseHull: getElement('btn-dbg-lose-hull'),
+    btnDbgLoseTime: getElement('btn-dbg-lose-time'),
   };
 
   const audio = new AudioManager();
@@ -264,7 +273,40 @@ function bootstrap() {
     onStatus(text) {
       ui.statusText.textContent = text;
     },
+    onTelemetry() {
+      syncDebugOverlay();
+    },
   });
+
+  const syncDebugOverlay = () => {
+    if (!engine.state.debugMode) return;
+    const s = engine.state;
+    const h = s.hud;
+    ui.debugReadout.textContent = [
+      `PHASE: ${s.phase} | LVL: ${s.level}`,
+      `LOCK : ${s.inputLocked ? 'YES' : 'NO'} (${s.transitionLockRemaining.toFixed(2)}s)`,
+      `TGT  : ${h.activeTargetID || 'NONE'} [${h.activePrompt || '---'}]`,
+      `BUF  : "${s.typingBuffer}" (${s.bufferLocked ? 'LOCKED' : 'OPEN'})`,
+      `ENT  : V=${s.valuables.length} D=${s.debris.length} B=${s.blockers.length} P=${s.particles.length}`,
+      `HUD  : SCR=${h.score} HULL=${h.hull}% CMB=${h.combo} (${h.comboMultiplier}x)`,
+    ].join('\n');
+  };
+
+  const handleDebugToggle = () => {
+    const active = engine.toggleDebug();
+    toggleOverlay(ui.debugOverlay, active);
+    syncDebugOverlay();
+  };
+
+  ui.btnDebugToggle.addEventListener('click', handleDebugToggle);
+  ui.btnDebugHitboxes.addEventListener('click', () => {
+    const on = engine.toggleHitboxes();
+    ui.btnDebugHitboxes.textContent = on ? 'Hitboxes: On' : 'Hitboxes: Off';
+  });
+  ui.btnDbgL1Win.addEventListener('click', () => { engine.debugSimulateL1Win(); syncDebugOverlay(); });
+  ui.btnDbgL2Win.addEventListener('click', () => { engine.debugSimulateL2Win(); syncDebugOverlay(); });
+  ui.btnDbgLoseHull.addEventListener('click', () => { engine.debugSimulateLoseHull(); syncDebugOverlay(); });
+  ui.btnDbgLoseTime.addEventListener('click', () => { engine.debugSimulateLoseTime(); syncDebugOverlay(); });
 
   const unlockAudio = () => audio.unlock();
 
@@ -326,6 +368,13 @@ function bootstrap() {
     // Prevent browser scrolling or navigating back on game keys.
     if (key === 'arrowleft' || key === 'arrowright' || key === ' ' || (playing && key === 'backspace')) {
       event.preventDefault();
+    }
+
+    // Toggle developer debug harness with F9.
+    if (rawKey === 'F9' && !event.repeat) {
+      event.preventDefault();
+      handleDebugToggle();
+      return;
     }
 
     // Ctrl+M / Cmd+M or M outside active gameplay toggles mute cleanly.

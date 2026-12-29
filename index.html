@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -8,15 +9,11 @@
   <title>Astro Catcher</title>
   <link rel="stylesheet" href="./style.css">
 </head>
+
 <body>
   <div id="app" class="app-shell">
     <!-- Full-viewport game canvas -->
-    <canvas
-      id="game-canvas"
-      class="game-canvas"
-      aria-label="Astro Catcher game canvas"
-      role="img"
-    ></canvas>
+    <canvas id="game-canvas" class="game-canvas" aria-label="Astro Catcher game canvas" role="img"></canvas>
 
     <!-- In-game HUD overlay -->
     <header id="hud" class="hud hidden" aria-live="polite">
@@ -59,32 +56,15 @@
           <span class="hud-label">Lives</span>
           <span id="hud-lives" class="hud-value" aria-label="Lives remaining">3</span>
         </div>
-        <button
-          id="btn-hud-restart"
-          class="icon-btn"
-          type="button"
-          aria-label="Restart mission"
-          title="Restart Mission"
-        >
+        <button id="btn-hud-restart" class="icon-btn" type="button" aria-label="Restart mission"
+          title="Restart Mission">
           ↻
         </button>
-        <button
-          id="btn-mute"
-          class="icon-btn"
-          type="button"
-          aria-label="Toggle sound"
-          aria-pressed="false"
-          title="Mute / Unmute (M)"
-        >
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="false"
+          title="Mute / Unmute (M)">
           🔊
         </button>
-        <button
-          id="btn-pause"
-          class="icon-btn"
-          type="button"
-          aria-label="Pause game"
-          title="Pause (P / Esc)"
-        >
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (P / Esc)">
           ⏸
         </button>
       </div>
@@ -118,7 +98,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 18 &bull; Accessibility &amp; UX Polish</p>
+        <p class="eyebrow">Phase 19 &bull; Debug &amp; Verification Harness</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
@@ -181,7 +161,8 @@
         <h2 id="pause-heading" class="panel-title">PAUSED</h2>
         <p class="panel-copy">Take a breather among the stars.</p>
         <p class="controls-hint controls-hint-compact">
-          TYPE <kbd>A</kbd>-<kbd>Z</kbd> &bull; <kbd>SPACE</kbd> REPEL &bull; <kbd>ESC</kbd> CLEAR/PAUSE &bull; <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> MOVE
+          TYPE <kbd>A</kbd>-<kbd>Z</kbd> &bull; <kbd>SPACE</kbd> REPEL &bull; <kbd>ESC</kbd> CLEAR/PAUSE &bull;
+          <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> MOVE
         </p>
         <div class="button-row">
           <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
@@ -233,24 +214,38 @@
       <span id="hud-buffer-mode" class="buffer-mode">AUTO</span>
       <span class="buffer-prompt-glyph" aria-hidden="true">&gt;</span>
       <span class="buffer-readout">
-        <span id="hud-buffer-typed" class="buffer-typed"></span><span id="hud-buffer-rest" class="buffer-rest"></span><span class="buffer-caret" aria-hidden="true">_</span>
+        <span id="hud-buffer-typed" class="buffer-typed"></span><span id="hud-buffer-rest"
+          class="buffer-rest"></span><span class="buffer-caret" aria-hidden="true">_</span>
       </span>
-      <button
-        id="btn-repulsor"
-        class="repulsor-chip"
-        type="button"
-        title="Trigger Repulsor Pulse (Space or type REPEL / EVADE)"
-      >
+      <button id="btn-repulsor" class="repulsor-chip" type="button"
+        title="Trigger Repulsor Pulse (Space or type REPEL / EVADE)">
         REPEL <span id="hud-repulsor-status">RDY</span>
       </button>
     </div>
 
+    <!-- Toggleable Developer & Verification Harness (F9) -->
+    <aside id="debug-overlay" class="debug-overlay hidden" aria-label="Developer debug overlay">
+      <div class="debug-header">
+        <span class="debug-title">DEV HARNESS // F9</span>
+        <button id="btn-debug-hitboxes" class="debug-btn" type="button">Hitboxes: Off</button>
+      </div>
+      <pre id="debug-readout" class="debug-readout">Initializing...</pre>
+      <div class="debug-actions">
+        <button id="btn-dbg-l1-win" class="debug-btn" type="button">L1 Win</button>
+        <button id="btn-dbg-l2-win" class="debug-btn" type="button">L2 Win</button>
+        <button id="btn-dbg-lose-hull" class="debug-btn debug-btn-danger" type="button">Lose: Hull</button>
+        <button id="btn-dbg-lose-time" class="debug-btn debug-btn-danger" type="button">Lose: Time</button>
+      </div>
+    </aside>
+
     <!-- Subtle footer status for architecture/debug phase -->
     <footer id="status-bar" class="status-bar" aria-hidden="true">
       <span id="status-text">Ready &bull; ES Modules</span>
+      <button id="btn-debug-toggle" class="debug-pill-btn" type="button" title="Toggle Dev Harness (F9)">DBG</button>
     </footer>
   </div>
 
   <script type="module" src="./js/main.js"></script>
 </body>
+
 </html>

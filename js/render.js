@@ -336,6 +336,9 @@ export class Renderer {
     this._drawPlayer(ctx, state.player, accent, state.time, t, state.invulnTimer || 0);
     this._drawParticles(ctx, state.particles, t);
     this._drawPopups(ctx, state.popups, t);
+    if (state.debugHitboxes) {
+      this._drawDebugHitboxes(ctx, state, t);
+    }
 
     ctx.restore();
 
@@ -1271,6 +1274,50 @@ export class Renderer {
 
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /** @private — developer hitbox & patrolBounds overlay */
+  _drawDebugHitboxes(ctx, state, alpha) {
+    ctx.save();
+    ctx.lineWidth = 1.25;
+
+    // Catcher collision circle
+    const px = lerp(state.player.prevX ?? state.player.x, state.player.x, alpha);
+    const py = lerp(state.player.prevY ?? state.player.y, state.player.y, alpha);
+    ctx.strokeStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(px, py, state.player.radius || 34, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Valuables circles
+    ctx.strokeStyle = '#fde047';
+    for (const v of state.valuables || []) {
+      const vx = lerp(v.prevX ?? v.x, v.x, alpha);
+      const vy = lerp(v.prevY ?? v.y, v.y, alpha);
+      ctx.beginPath();
+      ctx.arc(vx, vy, v.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Debris circles
+    ctx.strokeStyle = '#fb7185';
+    for (const d of state.debris || []) {
+      const dx = lerp(d.prevX ?? d.x, d.x, alpha);
+      const dy = lerp(d.prevY ?? d.y, d.y, alpha);
+      ctx.beginPath();
+      ctx.arc(dx, dy, d.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Blockers AABB
+    ctx.strokeStyle = '#f59e0b';
+    for (const b of state.blockers || []) {
+      const bx = lerp(b.prevX ?? b.x, b.x, alpha);
+      const by = lerp(b.prevY ?? b.y, b.y, alpha);
+      ctx.strokeRect(bx - b.width / 2, by - b.height / 2, b.width, b.height);
+    }
+
     ctx.restore();
   }
 }

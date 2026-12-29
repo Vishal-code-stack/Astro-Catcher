@@ -703,6 +703,8 @@ export class GameEngine {
       inputLocked: true,
       transitionLockDuration: 0,
       transitionLockRemaining: 0,
+      debugMode: false,
+      debugHitboxes: false,
       player: createCatcher({ x: WORLD.width / 2, y: WORLD.height - 62 }),
       typingBuffer: '',
       bufferLocked: false,
@@ -1154,6 +1156,60 @@ export class GameEngine {
   /** Direct transition helper for debugging/testing (still strictly validated). */
   transition(nextState, payload) {
     return this._fsm.transition(nextState, payload);
+  }
+
+  // ---- Developer & Verification Harness (Phase 19) ----
+
+  toggleDebug() {
+    this.state.debugMode = !this.state.debugMode;
+    this._emitTelemetry();
+    return this.state.debugMode;
+  }
+
+  toggleHitboxes() {
+    this.state.debugHitboxes = !this.state.debugHitboxes;
+    return this.state.debugHitboxes;
+  }
+
+  debugSimulateL1Win() {
+    this.state.level = 1;
+    this.state.levelConfig = getLevelConfig(1);
+    this.state.score = this.state.levelConfig.targetScore;
+    if (this.state.phase !== GameState.PLAYING_L1) {
+      this._fsm._current = GameState.PLAYING_L1;
+    }
+    return this._fsm.transition(GameState.L2_INTRO);
+  }
+
+  debugSimulateL2Win() {
+    this.state.level = 2;
+    this.state.levelConfig = getLevelConfig(2);
+    this.state.score = this.state.levelConfig.targetScore;
+    if (this.state.phase !== GameState.PLAYING_L2) {
+      this._fsm._current = GameState.PLAYING_L2;
+    }
+    return this._fsm.transition(GameState.WIN);
+  }
+
+  debugSimulateLoseHull() {
+    this.state.hull = 0;
+    this.state.lives = 0;
+    this.state.failureReason = 'Hull Depleted';
+    if (!isPlayingState(this.state.phase)) {
+      this._fsm._current = GameState.PLAYING_L1;
+    }
+    return this._fsm.transition(GameState.LOSE);
+  }
+
+  debugSimulateLoseTime() {
+    this.state.level = 2;
+    this.state.levelConfig = getLevelConfig(2);
+    this.state.timeRemaining = 0;
+    this.state.failureReason = 'Time Expired';
+    if (!isPlayingState(this.state.phase)) {
+      this._fsm._current = GameState.PLAYING_L2;
+    }
+    return this._fsm.transition(GameState.LOSE);
   }
 
   /**

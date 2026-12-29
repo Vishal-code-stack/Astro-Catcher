@@ -802,6 +802,9 @@ kbd {
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 12px;
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -816,6 +819,94 @@ kbd {
   -webkit-backdrop-filter: blur(6px);
   pointer-events: none;
   white-space: nowrap;
+}
+
+.debug-pill-btn {
+  pointer-events: auto;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.debug-overlay {
+  position: absolute;
+  top: calc(96px + env(safe-area-inset-top, 0px));
+  right: 16px;
+  z-index: 30;
+  width: 276px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  background: rgba(3, 8, 20, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 32px rgba(2, 4, 10, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 160ms var(--ease), visibility 160ms var(--ease);
+}
+
+.debug-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.debug-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--gold-bright);
+}
+
+.debug-readout {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  font-size: 0.66rem;
+  line-height: 1.45;
+  color: var(--cyan-bright);
+  background: rgba(2, 4, 10, 0.65);
+  border: 1px solid rgba(34, 211, 238, 0.2);
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+.debug-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.debug-btn {
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--cyan-bright);
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.debug-btn:hover {
+  background: rgba(34, 211, 238, 0.25);
+}
+
+.debug-btn-danger {
+  color: var(--danger-bright);
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.debug-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.25);
 }
 
 /* LOSE overlay danger tint */
