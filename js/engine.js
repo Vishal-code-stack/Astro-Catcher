@@ -85,6 +85,22 @@ export const ABILITY_CONFIG = Object.freeze({
   BEAM_DURATION: 0.4,
 });
 
+/** Medium-difficulty penalty tuning (readable, fair, non-punitive typos). */
+export const PENALTY_CONFIG = Object.freeze({
+  MAX_HULL: 100,
+  SECTOR_REPAIR: 25,
+  TYPO_COMBO_LOSS: 2,
+  MISS_STAR_HULL: 15,
+  MISS_COMET_HULL: 20,
+  DEBRIS_HULL: 34,
+  DEBRIS_INVULN_SEC: 1.0,
+  SHAKE_TYPO: 4,
+  SHAKE_MISS: 6.5,
+  SHAKE_DEBRIS: 12,
+  COMBO_STEP: 4,
+  MAX_MULTIPLIER: 4,
+});
+
 /** @param {string} state */
 export function isIntroState(state) {
   return state === GameState.L1_INTRO || state === GameState.L2_INTRO;
@@ -172,6 +188,11 @@ export function isIntroState(state) {
  * @property {number} goal
  * @property {number} level
  * @property {number} lives
+ * @property {number} hull
+ * @property {number} maxHull
+ * @property {number} combo
+ * @property {number} bestCombo
+ * @property {number} comboMultiplier
  * @property {string} phase
  * @property {string | null} activeTargetID
  * @property {string} activeTargetLabel
@@ -325,6 +346,11 @@ export function createHudState(overrides = {}) {
     goal: overrides.goal ?? 100,
     level: overrides.level ?? 1,
     lives: overrides.lives ?? 3,
+    hull: overrides.hull ?? PENALTY_CONFIG.MAX_HULL,
+    maxHull: overrides.maxHull ?? PENALTY_CONFIG.MAX_HULL,
+    combo: overrides.combo ?? 0,
+    bestCombo: overrides.bestCombo ?? 0,
+    comboMultiplier: overrides.comboMultiplier ?? 1,
     phase: overrides.phase ?? GameState.TITLE,
     activeTargetID: overrides.activeTargetID ?? null,
     activeTargetLabel: overrides.activeTargetLabel ?? '',
@@ -501,6 +527,15 @@ export class GameEngine {
       tick: 0,
       score: 0,
       lives: level1.startingLives,
+      hull: PENALTY_CONFIG.MAX_HULL,
+      maxHull: PENALTY_CONFIG.MAX_HULL,
+      combo: 0,
+      bestCombo: 0,
+      invulnTimer: 0,
+      damageFlashTimer: 0,
+      damageFlashDuration: 0,
+      damageFlashColor: '#ef4444',
+      shake: { x: 0, y: 0, dirX: 0, dirY: 0, intensity: 0, timer: 0, duration: 0 },
       level: 1,
       levelConfig: level1,
       inputLocked: true,
@@ -601,7 +636,10 @@ export class GameEngine {
           this.state.score = 0;
           this.state.level = 1;
           this.state.levelConfig = getLevelConfig(1);
+          this.state.hull = PENALTY_CONFIG.MAX_HULL;
           this.state.lives = this.state.levelConfig.startingLives;
+          this.state.combo = 0;
+          this.state.bestCombo = 0;
           this._resetRound();
           this._engageLock(LOCK_DURATIONS.INTRO, true);
           this.resetClock();
@@ -639,6 +677,9 @@ export class GameEngine {
           this._pausedFrom = null;
           this.state.level = 2;
           this.state.levelConfig = getLevelConfig(2);
+          // Reward clearing Sector 1 with a fair +25 hull repair.
+          this.state.hull = Math.min(PENALTY_CONFIG.MAX_HULL, this.state.hull + PENALTY_CONFIG.SECTOR_REPAIR);
+          this.state.lives = Math.max(1, Math.ceil((this.state.hull / PENALTY_CONFIG.MAX_HULL) * 3));
           this._resetRound();
           this.audio.playLevelComplete();
           this._engageLock(LOCK_DURATIONS.INTRO, true);
@@ -1013,10 +1054,7 @@ export class GameEngine {
       // 3. Auto-lock onto the closest matching valuable object (tie-break by lowest TTL).
       target = this._findClosestMatchingValuable(candidate);
       if (!target) {
-        this.state.lastKeyStatus = 'miss';
-        this.state.keyFeedbackTimer = 0.25;
-        this.audio.playTypeError();
-        this._emitHud(true);
+        this._applyWrongKeyPenalty();
         return 'miss';
       }
       this.state.manualFocusID = null;
@@ -1342,6 +1380,10 @@ export class GameEngine {
     this.state.popups = [];
     this.state.repulsorCooldown = 0;
     this.state.evadeCooldown = 0;
+    this.state.invulnTimer = 0;
+    this.state.damageFlashTimer = 0;
+    this.state.damageFlashDuration = 0;
+    this.state.shake = { x: 0, y: 0, dirX: 0, dirY: 0, intensity: 0, timer: 0, duration: 0 };
     this.state.blockers = (this.state.levelConfig.blockers || []).map((spec, idx) =>
       createBlocker({
         id: `BLK-${this.state.level}-${idx + 1}`,
@@ -1434,6 +1476,14 @@ export class GameEngine {
     this._updatePopups(dt);
     this._updateBeams(dt);
     this._updatePulses(dt);
+    this._updateShake(dt);
+
+    if (this.state.invulnTimer > 0) {
+      this.state.invulnTimer = Math.max(0, this.state.invulnTimer - dt);
+    }
+    if (this.state.damageFlashTimer > 0) {
+      this.state.damageFlashTimer = Math.max(0, this.state.damageFlashTimer - dt);
+    }
 
     if (this.state.repulsorCooldown > 0) {
       this.state.repulsorCooldown = Math.max(0, this.state.repulsorCooldown - dt);
@@ -1608,11 +1658,12 @@ export class GameEngine {
       item.ttl -= dt;
 
       if (item.ttl <= 0) {
-        this._spawnPopup(item.x, Math.max(24, item.y), 'EXPIRED', '#7c93ad');
         if (p.activeTargetID === item.id) {
           p.activeTargetID = null;
           this._resetTypingState();
         }
+        this._applyMissedValuablePenalty(item, 'EXPIRED');
+        if (!isPlayingState(this.state.phase)) return;
         continue;
       }
 
@@ -1634,7 +1685,8 @@ export class GameEngine {
           p.activeTargetID = null;
           this._resetTypingState();
         }
-        this.audio.playMiss();
+        this._applyMissedValuablePenalty(item, 'LOST');
+        if (!isPlayingState(this.state.phase)) return;
         continue;
       }
 
@@ -1683,7 +1735,7 @@ export class GameEngine {
       const hitX = Math.abs(deb.x - p.x) <= p.width * 0.52 + deb.radius * 0.65;
       const hitY = Math.abs(deb.y - p.y) <= p.height * 0.65 + deb.radius * 0.65;
 
-      if (hitX && hitY && deb.deflectedTimer <= 0) {
+      if (hitX && hitY && deb.deflectedTimer <= 0 && this.state.invulnTimer <= 0) {
         this._handleDebrisHit(deb);
         if (!isPlayingState(this.state.phase)) return;
         continue;
@@ -1721,18 +1773,34 @@ export class GameEngine {
   }
 
   /** @private */
+  _getComboMultiplier() {
+    return Math.min(
+      PENALTY_CONFIG.MAX_MULTIPLIER,
+      1 + Math.floor(this.state.combo / PENALTY_CONFIG.COMBO_STEP),
+    );
+  }
+
+  /** @private */
   _handleValuableCatch(item) {
-    this.state.score += item.value;
+    this.state.combo += 1;
+    if (this.state.combo > this.state.bestCombo) {
+      this.state.bestCombo = this.state.combo;
+    }
+    const mult = this._getComboMultiplier();
+    const earned = item.value * mult;
+    this.state.score += earned;
+    const tag = mult > 1 ? `+${earned} ${mult}x` : `+${earned}`;
+
     if (item.kind === 'comet') {
       this.audio.playBonus();
       this._spawnBurst(item.x, item.y, '#22d3ee', 10);
       this._spawnBurst(item.x, item.y, '#a5f3fc', 5);
-      this._spawnPopup(item.x, item.y - 10, `+${item.value}`, '#a5f3fc');
+      this._spawnPopup(item.x, item.y - 10, tag, '#a5f3fc');
     } else {
       this.audio.playCatch();
       this._spawnBurst(item.x, item.y, '#fbbf24', 8);
       this._spawnBurst(item.x, item.y, '#fde68a', 4);
-      this._spawnPopup(item.x, item.y - 10, `+${item.value}`, '#fde68a');
+      this._spawnPopup(item.x, item.y - 10, tag, '#fde68a');
     }
 
     this._emitHud(true);
@@ -1746,18 +1814,125 @@ export class GameEngine {
     }
   }
 
-  /** @private */
-  _handleDebrisHit(deb) {
-    this.state.lives = Math.max(0, this.state.lives - 1);
-    this.audio.playHazard();
-    this._spawnBurst(deb.x, deb.y, '#ef4444', 10);
-    this._spawnBurst(deb.x, deb.y, '#f59e0b', 6);
-    this._spawnPopup(deb.x, deb.y - 12, 'BREACH -1', '#fb7185');
+  /** @private — fair Medium penalty for wrong keystrokes (deduct combo + flash + micro shake) */
+  _applyWrongKeyPenalty() {
+    const prevCombo = this.state.combo;
+    if (prevCombo > 0) {
+      this.state.combo = Math.max(0, prevCombo - PENALTY_CONFIG.TYPO_COMBO_LOSS);
+      this._spawnPopup(
+        this.state.player.x,
+        this.state.player.y - 34,
+        `MISS -${prevCombo - this.state.combo} CMB`,
+        '#f59e0b',
+      );
+    }
+    this.state.lastKeyStatus = 'miss';
+    this.state.keyFeedbackTimer = 0.28;
+    const dirX = this.state.player.vx >= 0 ? 1 : -1;
+    this._triggerShake(dirX, 0.2, PENALTY_CONFIG.SHAKE_TYPO, 0.13);
+    this.audio.playTypeError();
+    this._emitHud(true);
+  }
+
+  /** @private — penalty when a valuable object expires or drifts out of bounds */
+  _applyMissedValuablePenalty(item, reason) {
+    const hullLoss =
+      item.kind === 'comet' ? PENALTY_CONFIG.MISS_COMET_HULL : PENALTY_CONFIG.MISS_STAR_HULL;
+    this.state.combo = 0;
+    this._damageHull(hullLoss);
+    this.state.lastKeyStatus = 'penalty';
+    this.state.keyFeedbackTimer = 0.34;
+    this._triggerDamageFlash('#f59e0b', 0.28);
+    this._triggerShake(0, 1, PENALTY_CONFIG.SHAKE_MISS, 0.19);
+    const py = Math.min(WORLD.height - 28, Math.max(30, item.y));
+    this._spawnPopup(item.x, py, `${reason} -${hullLoss}%`, '#f59e0b');
+    this.audio.playMiss();
     this._emitHud(true);
 
-    if (this.state.lives <= 0) {
+    if (this.state.hull <= 0) {
       this._fsm.transition(GameState.LOSE);
     }
+  }
+
+  /** @private — heavy penalty for colliding with debris */
+  _handleDebrisHit(deb) {
+    const p = this.state.player;
+    const hadCombo = this.state.combo;
+    this.state.combo = 0;
+    this.state.invulnTimer = PENALTY_CONFIG.DEBRIS_INVULN_SEC;
+    this._damageHull(PENALTY_CONFIG.DEBRIS_HULL);
+    this.state.lastKeyStatus = 'penalty';
+    this.state.keyFeedbackTimer = 0.42;
+
+    const dirX = p.x >= deb.x ? 1 : -1;
+    this._triggerDamageFlash('#ef4444', 0.36);
+    this._triggerShake(dirX, 0.65, PENALTY_CONFIG.SHAKE_DEBRIS, 0.28);
+
+    this.audio.playHazard();
+    this._spawnBurst(deb.x, deb.y, '#ef4444', 12);
+    this._spawnBurst(deb.x, deb.y, '#f59e0b', 7);
+    const msg = hadCombo >= 2
+      ? `BREACH -${PENALTY_CONFIG.DEBRIS_HULL}%`
+      : `BREACH -${PENALTY_CONFIG.DEBRIS_HULL}%`;
+    this._spawnPopup(deb.x, deb.y - 12, msg, '#fb7185');
+    if (hadCombo >= 2) {
+      this._spawnPopup(p.x, p.y - 42, 'STREAK BROKEN', '#f59e0b');
+    }
+    this._emitHud(true);
+
+    if (this.state.hull <= 0) {
+      this._fsm.transition(GameState.LOSE);
+    }
+  }
+
+  /** @private */
+  _damageHull(amount) {
+    this.state.hull = Math.max(0, Math.round(this.state.hull - amount));
+    this.state.lives = this.state.hull <= 0 ? 0 : Math.ceil((this.state.hull / PENALTY_CONFIG.MAX_HULL) * 3);
+  }
+
+  /** @private */
+  _triggerDamageFlash(color, duration) {
+    this.state.damageFlashColor = color;
+    this.state.damageFlashDuration = duration;
+    this.state.damageFlashTimer = duration;
+  }
+
+  /** @private — directional damped screen shake */
+  _triggerShake(dirX, dirY, intensity, duration) {
+    const s = this.state.shake;
+    if (s.timer > 0 && intensity < s.intensity * 0.6) return;
+    const mag = Math.hypot(dirX, dirY) || 1;
+    s.dirX = dirX / mag;
+    s.dirY = dirY / mag;
+    s.intensity = intensity;
+    s.duration = duration;
+    s.timer = duration;
+  }
+
+  /** @private */
+  _updateShake(dt) {
+    const s = this.state.shake;
+    if (s.timer <= 0) {
+      s.x = 0;
+      s.y = 0;
+      return;
+    }
+    s.timer = Math.max(0, s.timer - dt);
+    if (s.timer === 0) {
+      s.x = 0;
+      s.y = 0;
+      s.intensity = 0;
+      return;
+    }
+    const progress = 1 - s.timer / s.duration;
+    const decay = 1 - progress;
+    const wave = Math.sin(progress * Math.PI * 6);
+    const amp = s.intensity * decay * wave;
+    // Primary recoil along impact direction + subtle perpendicular jitter.
+    const jitter = Math.sin(progress * Math.PI * 11) * s.intensity * 0.18 * decay;
+    s.x = s.dirX * amp - s.dirY * jitter;
+    s.y = s.dirY * amp + s.dirX * jitter;
   }
 
   /** @private */
@@ -1867,6 +2042,8 @@ export class GameEngine {
       score: this.state.score,
       level: this.state.level,
       lives: this.state.lives,
+      hull: this.state.hull,
+      bestCombo: this.state.bestCombo,
       levelConfig: this.state.levelConfig,
       pausedFrom: this._pausedFrom,
       locked: this.state.transitionLockRemaining > 0,
@@ -1884,6 +2061,11 @@ export class GameEngine {
       goal: this.state.levelConfig.targetScore,
       level: this.state.level,
       lives: this.state.lives,
+      hull: this.state.hull,
+      maxHull: this.state.maxHull,
+      combo: this.state.combo,
+      bestCombo: this.state.bestCombo,
+      comboMultiplier: this._getComboMultiplier(),
       phase: this.state.phase,
       activeTargetID: active ? active.id : null,
       activeTargetLabel: active ? active.label : '',
@@ -1905,6 +2087,9 @@ export class GameEngine {
       hud.goal,
       hud.level,
       hud.lives,
+      hud.hull,
+      hud.combo,
+      hud.comboMultiplier,
       hud.phase,
       hud.activeTargetID || '',
       hud.activePrompt,

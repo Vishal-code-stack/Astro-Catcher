@@ -276,11 +276,19 @@ export class Renderer {
     const t = Math.max(0, Math.min(1, alpha));
     const px = lerp(state.player.prevX ?? state.player.x, state.player.x, t);
     const parallaxX = (px / this.worldWidth - 0.5) * -1; // Subtle opposing star shift.
+    const shakeX = state.shake?.x || 0;
+    const shakeY = state.shake?.y || 0;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     // 1. Deep space backdrop + 3-layer parallax starfield + outer orbital rings.
     this._drawViewportBackdrop(ctx, width, height, accent, state.time, parallaxX);
+
+    // Apply directional screen shake to the orbital playfield & frame.
+    ctx.save();
+    if (shakeX !== 0 || shakeY !== 0) {
+      ctx.translate(shakeX, shakeY);
+    }
 
     // 2. Centered orbital playfield glass plate.
     this._drawPlayfieldBackdrop(ctx, playfield, accent, state.time);
@@ -314,14 +322,16 @@ export class Renderer {
       state.time,
     );
     this._drawDebris(ctx, debris, t, state.time);
-    this._drawPlayer(ctx, state.player, accent, state.time, t);
+    this._drawPlayer(ctx, state.player, accent, state.time, t, state.invulnTimer || 0);
     this._drawParticles(ctx, state.particles, t);
     this._drawPopups(ctx, state.popups, t);
 
     ctx.restore();
 
-    // 4. Razor-sharp orbital frame border, corner reticles, and tiny telemetry label.
-    this._drawPlayfieldFrame(ctx, playfield, accent, state.levelConfig);
+    // 4. Razor-sharp orbital frame border, corner reticles, and damage flash.
+    this._drawPlayfieldFrame(ctx, playfield, accent, state.levelConfig, state);
+
+    ctx.restore();
   }
 
   /** @private */
@@ -572,17 +582,27 @@ export class Renderer {
   }
 
   /** @private */
-  _drawPlayfieldFrame(ctx, pf, accent, levelConfig) {
+  _drawPlayfieldFrame(ctx, pf, accent, levelConfig, state) {
     const x = pf.x + 0.5;
     const y = pf.y + 0.5;
     const w = pf.width - 1;
     const h = pf.height - 1;
 
+    const flashTimer = state?.damageFlashTimer || 0;
+    const flashDur = state?.damageFlashDuration || 0;
+    const flashRatio = flashDur > 0 && flashTimer > 0 ? Math.min(1, flashTimer / flashDur) : 0;
+    const flashColor = state?.damageFlashColor || PALETTE.danger;
+
     ctx.save();
     roundedRectPath(ctx, x, y, w, h, pf.radius);
-    ctx.strokeStyle = `${accent}4c`;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = flashRatio > 0 ? flashColor : `${accent}4c`;
+    ctx.lineWidth = flashRatio > 0 ? 1 + flashRatio * 2.5 : 1;
+    if (flashRatio > 0) {
+      ctx.shadowColor = flashColor;
+      ctx.shadowBlur = 18 * flashRatio;
+    }
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     // Corner reticle brackets (cyan + gold micro-accents).
     const tick = Math.min(22, Math.round(pf.radius * 1.4));
@@ -1064,14 +1084,20 @@ export class Renderer {
   }
 
   /** @private — sleek deep-space catcher craft */
-  _drawPlayer(ctx, player, accent, time, alpha) {
+  _drawPlayer(ctx, player, accent, time, alpha, invulnTimer = 0) {
     const halfW = player.width / 2;
     const halfH = player.height / 2;
     const px = lerp(player.prevX ?? player.x, player.x, alpha);
     const py = lerp(player.prevY ?? player.y, player.y, alpha);
     const tilt = Math.max(-0.16, Math.min(0.16, player.vx * 0.00028));
 
-    ctx.save();
+    // Brief i-frame flicker after debris collision
+    if (invulnTimer > 0 && Math.floor(time * 18) % 2 === 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+    } else {
+      ctx.save();
+    }
     ctx.translate(px, py);
     ctx.rotate(tilt);
 

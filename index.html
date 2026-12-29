@@ -40,6 +40,17 @@
       </div>
 
       <div class="hud-group hud-right">
+        <div class="hud-pill hud-combo-pill">
+          <span class="hud-label">Combo</span>
+          <span id="hud-combo" class="hud-value">0</span>
+        </div>
+        <div class="hud-pill hud-hull-pill">
+          <span class="hud-label">Hull</span>
+          <span id="hud-hull" class="hud-value">100%</span>
+          <span class="hull-mini-bar" aria-hidden="true">
+            <span id="hud-hull-fill" class="hull-mini-fill"></span>
+          </span>
+        </div>
         <div class="hud-pill">
           <span class="hud-label">Lives</span>
           <span id="hud-lives" class="hud-value" aria-label="Lives remaining">3</span>
@@ -94,7 +105,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 7 &bull; Collection &amp; Evasion</p>
+        <p class="eyebrow">Phase 8 &bull; Penalties &amp; Feedback</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
@@ -170,7 +181,8 @@
         <p class="eyebrow">Mission Complete</p>
         <h2 id="win-heading" class="panel-title">VICTORY</h2>
         <p class="panel-copy">
-          All orbital sectors secured. Final score: <strong id="win-score">0</strong>
+          All orbital sectors secured. Score: <strong id="win-score">0</strong>
+          &bull; Best combo: <strong id="win-combo">0</strong>
         </p>
         <div class="button-row">
           <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
@@ -186,7 +198,8 @@
         <h2 id="lose-heading" class="panel-title">DEFEAT</h2>
         <p class="panel-copy">
           Final score: <strong id="final-score">0</strong>
-          &bull; Reached level <strong id="final-level">1</strong>
+          &bull; Best combo: <strong id="final-combo">0</strong>
+          &bull; Level <strong id="final-level">1</strong>
         </p>
         <div class="button-row">
           <button id="btn-retry" class="btn btn-primary" type="button">Retry Mission</button>

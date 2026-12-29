@@ -35,6 +35,9 @@ function bootstrap() {
     hudGoal: getElement('hud-goal'),
     hudLevel: getElement('hud-level'),
     hudState: getElement('hud-state'),
+    hudCombo: getElement('hud-combo'),
+    hudHull: getElement('hud-hull'),
+    hudHullFill: getElement('hud-hull-fill'),
     hudLives: getElement('hud-lives'),
     hudTargetId: getElement('hud-target-id'),
     hudTargetPrompt: getElement('hud-target-prompt'),
@@ -56,7 +59,9 @@ function bootstrap() {
 
     pauseEyebrow: getElement('pause-eyebrow'),
     winScore: getElement('win-score'),
+    winCombo: getElement('win-combo'),
     finalScore: getElement('final-score'),
+    finalCombo: getElement('final-combo'),
     finalLevel: getElement('final-level'),
     statusText: getElement('status-text'),
 
@@ -162,10 +167,12 @@ function bootstrap() {
 
       if (phase === GameState.WIN) {
         ui.winScore.textContent = String(snapshot.score);
+        ui.winCombo.textContent = String(snapshot.bestCombo ?? 0);
       }
 
       if (phase === GameState.LOSE) {
         ui.finalScore.textContent = String(snapshot.score);
+        ui.finalCombo.textContent = String(snapshot.bestCombo ?? 0);
         ui.finalLevel.textContent = String(snapshot.level);
       }
     },
@@ -175,6 +182,21 @@ function bootstrap() {
       ui.hudLevel.textContent = String(hud.level);
       ui.hudLives.textContent = String(hud.lives);
       if (hud.phase) ui.hudState.textContent = hud.phase;
+
+      // Combo & Hull integrity readout
+      const combo = hud.combo ?? 0;
+      const mult = hud.comboMultiplier ?? 1;
+      ui.hudCombo.textContent = mult > 1 ? `${combo} (${mult}x)` : String(combo);
+
+      const hull = hud.hull ?? 100;
+      ui.hudHull.textContent = `${hull}%`;
+      ui.hudHullFill.style.width = `${Math.max(0, Math.min(100, hull))}%`;
+      const isWarn = hull <= 60 && hull > 30;
+      const isCrit = hull <= 30;
+      ui.hudHull.classList.toggle('is-warn', isWarn);
+      ui.hudHull.classList.toggle('is-crit', isCrit);
+      ui.hudHullFill.classList.toggle('is-warn', isWarn);
+      ui.hudHullFill.classList.toggle('is-crit', isCrit);
 
       ui.hudTargetId.textContent = hud.activeTargetID || 'SCANNING';
       ui.hudTargetPrompt.textContent = hud.activePrompt || '---';
@@ -193,21 +215,25 @@ function bootstrap() {
 
       const isLocked = Boolean(hud.bufferLocked || hud.manualFocus);
       const isError = hud.lastKeyStatus === 'miss';
+      const isPenalty = hud.lastKeyStatus === 'penalty';
       const isCmd = Boolean(activeCmd);
 
-      ui.hudBuffer.classList.toggle('is-locked', isLocked && !isError && !isCmd);
-      ui.hudBuffer.classList.toggle('is-cmd', isCmd && !isError);
+      ui.hudBuffer.classList.toggle('is-locked', isLocked && !isError && !isPenalty && !isCmd);
+      ui.hudBuffer.classList.toggle('is-cmd', isCmd && !isError && !isPenalty);
       ui.hudBuffer.classList.toggle('is-error', isError);
+      ui.hudBuffer.classList.toggle('is-penalty', isPenalty);
 
       ui.hudBufferMode.textContent = isError
         ? 'MISS'
-        : isCmd
-          ? 'CMD'
-          : hud.manualFocus
-            ? 'FOCUS'
-            : hud.bufferLocked
-              ? 'LOCKED'
-              : 'AUTO';
+        : isPenalty
+          ? 'HULL!'
+          : isCmd
+            ? 'CMD'
+            : hud.manualFocus
+              ? 'FOCUS'
+              : hud.bufferLocked
+                ? 'LOCKED'
+                : 'AUTO';
 
       const repelCd = hud.repulsorCooldown || 0;
       ui.btnRepulsor.disabled = repelCd > 0 || !isPlayingState(hud.phase);

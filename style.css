@@ -181,6 +181,66 @@ body {
   text-shadow: 0 0 10px var(--danger-glow);
 }
 
+#hud-combo {
+  color: var(--gold-bright);
+  text-shadow: 0 0 10px var(--gold-glow);
+}
+
+.hud-combo-pill::before {
+  background: var(--gold);
+}
+
+.hud-hull-pill {
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-hull-pill::before {
+  background: var(--cyan);
+}
+
+#hud-hull {
+  color: var(--cyan-bright);
+  font-size: 0.86rem;
+  min-width: 4ch;
+}
+
+#hud-hull.is-warn {
+  color: var(--amber);
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
+#hud-hull.is-crit {
+  color: var(--danger-bright);
+  text-shadow: 0 0 12px var(--danger-glow);
+}
+
+.hull-mini-bar {
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  overflow: hidden;
+  display: inline-flex;
+}
+
+.hull-mini-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan) 0%, var(--cyan-bright) 100%);
+  transition: width 180ms var(--ease), background-color 180ms var(--ease);
+}
+
+.hull-mini-fill.is-warn {
+  background: linear-gradient(90deg, var(--amber) 0%, var(--gold) 100%);
+}
+
+.hull-mini-fill.is-crit {
+  background: linear-gradient(90deg, var(--danger) 0%, var(--danger-bright) 100%);
+}
+
 #hud-state {
   font-size: 0.78rem;
   letter-spacing: 0.08em;
@@ -621,8 +681,16 @@ kbd {
 
 .hud-buffer.is-error {
   border-color: var(--danger);
-  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 22px var(--danger-glow);
+  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 24px rgba(239, 68, 68, 0.45);
+  background: rgba(38, 8, 16, 0.92);
   animation: buffer-shake 180ms ease-out;
+}
+
+.hud-buffer.is-penalty {
+  border-color: var(--amber);
+  box-shadow: 0 8px 26px rgba(2, 4, 10, 0.65), 0 0 26px rgba(245, 158, 11, 0.45);
+  background: rgba(34, 18, 6, 0.92);
+  animation: buffer-shake 220ms ease-out;
 }
 
 @keyframes buffer-shake {
@@ -800,7 +868,8 @@ kbd {
     gap: 6px;
   }
 
-  .hud-state-pill {
+  .hud-state-pill,
+  .hull-mini-bar {
     display: none;
   }
 
