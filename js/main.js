@@ -61,8 +61,12 @@ function bootstrap() {
 
     pauseEyebrow: getElement('pause-eyebrow'),
     winScore: getElement('win-score'),
+    winAccuracy: getElement('win-accuracy'),
+    winCaught: getElement('win-caught'),
     winCombo: getElement('win-combo'),
+    loseReason: getElement('lose-reason'),
     finalScore: getElement('final-score'),
+    finalCaught: getElement('final-caught'),
     finalCombo: getElement('final-combo'),
     finalLevel: getElement('final-level'),
     statusText: getElement('status-text'),
@@ -170,11 +174,15 @@ function bootstrap() {
 
       if (phase === GameState.WIN) {
         ui.winScore.textContent = String(snapshot.score);
+        ui.winAccuracy.textContent = `${snapshot.accuracy ?? 100}%`;
+        ui.winCaught.textContent = String(snapshot.objectsCaught ?? 0);
         ui.winCombo.textContent = String(snapshot.bestCombo ?? 0);
       }
 
       if (phase === GameState.LOSE) {
+        ui.loseReason.textContent = snapshot.failureReason || 'Hull Depleted';
         ui.finalScore.textContent = String(snapshot.score);
+        ui.finalCaught.textContent = String(snapshot.objectsCaught ?? 0);
         ui.finalCombo.textContent = String(snapshot.bestCombo ?? 0);
         ui.finalLevel.textContent = String(snapshot.level);
       }

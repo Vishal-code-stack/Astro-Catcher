@@ -680,6 +680,10 @@ export class GameEngine {
       maxHull: PENALTY_CONFIG.MAX_HULL,
       combo: 0,
       bestCombo: 0,
+      objectsCaught: 0,
+      correctKeystrokes: 0,
+      totalKeystrokes: 0,
+      failureReason: '',
       invulnTimer: 0,
       damageFlashTimer: 0,
       damageFlashDuration: 0,
@@ -791,6 +795,10 @@ export class GameEngine {
           this.state.lives = this.state.levelConfig.startingLives;
           this.state.combo = 0;
           this.state.bestCombo = 0;
+          this.state.objectsCaught = 0;
+          this.state.correctKeystrokes = 0;
+          this.state.totalKeystrokes = 0;
+          this.state.failureReason = '';
           this._resetRound();
           this._engageLock(LOCK_DURATIONS.INTRO, true);
           this.resetClock();
@@ -908,7 +916,7 @@ export class GameEngine {
           this._engageLock(LOCK_DURATIONS.RESULT, true);
           this._emitState();
           this._emitHud();
-          this.onStatus('LOSE • SIGNAL LOST');
+          this.onStatus(`LOSE • ${this.state.failureReason || 'SIGNAL LOST'}`);
         },
         onExit: () => {
           this.resetInput();
@@ -1163,6 +1171,7 @@ export class GameEngine {
 
     const candidate = this.state.typingBuffer + ch;
     const p = this.state.player;
+    this.state.totalKeystrokes += 1;
 
     // 1. Check orbital evade/repulsor commands (EVADE / REPEL).
     const matchedCommand = EVADE_COMMANDS.find((cmd) => cmd.startsWith(candidate));
@@ -1175,6 +1184,7 @@ export class GameEngine {
       this.state.keyFeedbackTimer = 0.16;
 
       if (candidate === matchedCommand) {
+        this.state.correctKeystrokes += 1;
         this._resetTypingState();
         this.state.lastKeyStatus = 'complete';
         this.state.keyFeedbackTimer = 0.22;
@@ -1187,6 +1197,7 @@ export class GameEngine {
         return 'complete';
       }
 
+      this.state.correctKeystrokes += 1;
       this.audio.playTypeKey();
       this._emitHud(true);
       return 'hit';
@@ -1221,6 +1232,7 @@ export class GameEngine {
 
     // 4. Exact prompt completion snaps the Catcher's tracker beam to collect & score!
     if (candidate === target.promptText.toUpperCase()) {
+      this.state.correctKeystrokes += 1;
       this._resetTypingState();
       this.state.lastKeyStatus = 'complete';
       this.state.keyFeedbackTimer = 0.22;
@@ -1234,6 +1246,7 @@ export class GameEngine {
       return 'complete';
     }
 
+    this.state.correctKeystrokes += 1;
     this.audio.playTypeKey();
     this._emitHud(true);
     return 'hit';
@@ -1690,7 +1703,8 @@ export class GameEngine {
     if (this.state.timeRemaining !== null) {
       this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
       if (this.state.timeRemaining === 0) {
-        this._spawnPopup(this.state.player.x, this.state.player.y - 38, 'TIME UP', '#fb7185');
+        this.state.failureReason = 'Time Expired';
+        this._spawnPopup(this.state.player.x, this.state.player.y - 38, 'TIME EXPIRED', '#fb7185');
         this._emitHud(true);
         this._fsm.transition(GameState.LOSE);
         return;
@@ -2026,6 +2040,7 @@ export class GameEngine {
 
   /** @private */
   _handleValuableCatch(item) {
+    this.state.objectsCaught += 1;
     this.state.combo += 1;
     if (this.state.combo > this.state.bestCombo) {
       this.state.bestCombo = this.state.combo;
@@ -2094,6 +2109,7 @@ export class GameEngine {
     this._emitHud(true);
 
     if (this.state.hull <= 0) {
+      this.state.failureReason = 'Hull Depleted';
       this._fsm.transition(GameState.LOSE);
     }
   }
@@ -2125,6 +2141,7 @@ export class GameEngine {
     this._emitHud(true);
 
     if (this.state.hull <= 0) {
+      this.state.failureReason = 'Hull Depleted';
       this._fsm.transition(GameState.LOSE);
     }
   }
@@ -2282,12 +2299,19 @@ export class GameEngine {
 
   /** @private */
   _emitState() {
+    const accuracy =
+      this.state.totalKeystrokes > 0
+        ? Math.round((this.state.correctKeystrokes / this.state.totalKeystrokes) * 100)
+        : 100;
     this.onStateChange(this.state.phase, {
       score: this.state.score,
       level: this.state.level,
       lives: this.state.lives,
       hull: this.state.hull,
       bestCombo: this.state.bestCombo,
+      objectsCaught: this.state.objectsCaught,
+      accuracy,
+      failureReason: this.state.failureReason || 'Hull Depleted',
       levelConfig: this.state.levelConfig,
       pausedFrom: this._pausedFrom,
       locked: this.state.transitionLockRemaining > 0,

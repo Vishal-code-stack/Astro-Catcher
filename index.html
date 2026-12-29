@@ -118,7 +118,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 13 &bull; Level 2 Escalated Sector</p>
+        <p class="eyebrow">Phase 14 &bull; Win / Lose &amp; Progression</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
@@ -194,7 +194,10 @@
         <p class="eyebrow">Mission Complete</p>
         <h2 id="win-heading" class="panel-title">VICTORY</h2>
         <p class="panel-copy">
-          All orbital sectors secured. Score: <strong id="win-score">0</strong>
+          All orbital sectors secured.<br>
+          Score: <strong id="win-score">0</strong>
+          &bull; Accuracy: <strong id="win-accuracy">100%</strong>
+          &bull; Caught: <strong id="win-caught">0</strong>
           &bull; Best combo: <strong id="win-combo">0</strong>
         </p>
         <div class="button-row">
@@ -207,10 +210,11 @@
     <!-- Defeat overlay (LOSE) -->
     <section id="overlay-lose" class="overlay hidden" aria-labelledby="lose-heading">
       <div class="panel panel-compact">
-        <p class="eyebrow">Signal Lost</p>
+        <p id="lose-reason" class="eyebrow">Hull Depleted</p>
         <h2 id="lose-heading" class="panel-title">DEFEAT</h2>
         <p class="panel-copy">
           Final score: <strong id="final-score">0</strong>
+          &bull; Caught: <strong id="final-caught">0</strong>
           &bull; Best combo: <strong id="final-combo">0</strong>
           &bull; Level <strong id="final-level">1</strong>
         </p>
