@@ -49,22 +49,22 @@ export const VALUABLE_PROMPTS = Object.freeze({
   ]),
 });
 
-/** Escalated Level 2+ mixed cosmic & alphanumeric prompts (6-8 chars, readable). */
+/** Escalated Level 2+ mixed cosmic & alphanumeric prompts (5-6 chars, crisp & readable). */
 export const VALUABLE_PROMPTS_L2 = Object.freeze({
   star: Object.freeze([
     { label: 'STAR-X1', promptText: 'NEBULA' },
     { label: 'STAR-X2', promptText: 'PHOTON' },
     { label: 'STAR-X3', promptText: 'QUASAR' },
     { label: 'STAR-X4', promptText: 'VORTEX' },
-    { label: 'STAR-X5', promptText: 'PULSAR7' },
+    { label: 'STAR-X5', promptText: 'PULSAR' },
     { label: 'STAR-X6', promptText: 'SOLAR9' },
   ]),
   comet: Object.freeze([
-    { label: 'COMET-X1', promptText: 'ECLIPSE' },
-    { label: 'COMET-X2', promptText: 'SOLARIS' },
+    { label: 'COMET-X1', promptText: 'ZENITH' },
+    { label: 'COMET-X2', promptText: 'AETHER' },
     { label: 'COMET-X3', promptText: 'ORION9' },
-    { label: 'COMET-X4', promptText: 'ZENITH5' },
-    { label: 'COMET-X5', promptText: 'COMET42' },
+    { label: 'COMET-X4', promptText: 'COMET4' },
+    { label: 'COMET-X5', promptText: 'DRIFT7' },
   ]),
 });
 
@@ -90,26 +90,27 @@ export const LEVELS = Object.freeze([
     name: 'Meteor Drift (Escalated)',
     targetScore: 250,
     startingLives: 3,
-    timeLimit: 50,
-    spawnInterval: 0.68,
-    minSpacing: 84,
-    fallSpeedMin: 185,
-    fallSpeedMax: 285,
-    weights: { star: 0.56, comet: 0.22, hazard: 0.22 },
+    timeLimit: 55,
+    spawnInterval: 0.74,
+    minSpacing: 104,
+    maxActiveDebris: 4,
+    fallSpeedMin: 165,
+    fallSpeedMax: 245,
+    weights: { star: 0.58, comet: 0.22, hazard: 0.2 },
     blockers: Object.freeze([
       {
         lane: 1,
-        speed: 135,
-        width: 120,
+        speed: 120,
+        width: 116,
         height: 16,
-        patrolBounds: { minX: 120, maxX: 620 },
+        patrolBounds: { minX: 120, maxX: 600 },
       },
       {
         lane: 2,
-        speed: 155,
+        speed: 140,
         width: 108,
         height: 16,
-        patrolBounds: { minX: 340, maxX: 840 },
+        patrolBounds: { minX: 360, maxX: 840 },
       },
     ]),
     accentColor: '#38bdf8',

@@ -1799,10 +1799,11 @@ export class GameEngine {
     this.spawnTimer += cfg.spawnInterval * (0.85 + Math.random() * 0.3);
 
     let kind = pickSpawnKind(cfg);
+    const upperDebris = this.state.debris.filter((d) => d.y < 240);
     if (
       kind === 'hazard' &&
-      Number.isFinite(cfg.maxActiveDebris) &&
-      this.state.debris.length >= cfg.maxActiveDebris
+      ((Number.isFinite(cfg.maxActiveDebris) && this.state.debris.length >= cfg.maxActiveDebris) ||
+        upperDebris.length >= 2)
     ) {
       kind = 'star';
     }
