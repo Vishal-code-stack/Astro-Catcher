@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Astro Catcher — a zero-dependency ES module space arcade game.">
+  <meta name="theme-color" content="#070b1a">
+  <title>Astro Catcher</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-viewport game canvas -->
+    <canvas
+      id="game-canvas"
+      class="game-canvas"
+      aria-label="Astro Catcher game canvas"
+      role="img"
+    ></canvas>
+
+    <!-- In-game HUD overlay -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="hud-pill">
+          <span class="hud-label">Score</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Goal</span>
+          <span id="hud-goal" class="hud-value">100</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Level</span>
+          <span id="hud-level" class="hud-value">1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill">
+          <span class="hud-label">Lives</span>
+          <span id="hud-lives" class="hud-value" aria-label="Lives remaining">3</span>
+        </div>
+        <button
+          id="btn-mute"
+          class="icon-btn"
+          type="button"
+          aria-label="Toggle sound"
+          aria-pressed="false"
+          title="Mute / Unmute (M)"
+        >
+          🔊
+        </button>
+        <button
+          id="btn-pause"
+          class="icon-btn"
+          type="button"
+          aria-label="Pause game"
+          title="Pause (P / Esc)"
+        >
+          ⏸
+        </button>
+      </div>
+    </header>
+
+    <!-- Main menu overlay -->
+    <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
+      <div class="panel">
+        <p class="eyebrow">Phase 1 &bull; Architecture Shell</p>
+        <h1 id="title-heading" class="game-title">Astro Catcher</h1>
+        <p class="panel-copy">
+          Pilot your orbital catcher across the starfield. Catch falling cosmic objects and dodge hazards.
+        </p>
+        <div class="button-row">
+          <button id="btn-start" class="btn btn-primary" type="button">Start Game</button>
+          <button id="btn-menu-mute" class="btn btn-secondary" type="button" aria-pressed="false">
+            Sound: On
+          </button>
+        </div>
+        <p class="controls-hint">
+          Move: <kbd>A</kbd>/<kbd>D</kbd>, <kbd>&larr;</kbd>/<kbd>&rarr;</kbd>, mouse, or touch
+          &bull; Pause: <kbd>P</kbd>/<kbd>Esc</kbd>
+          &bull; Audio: <kbd>M</kbd>
+        </p>
+      </div>
+    </section>
+
+    <!-- Pause overlay -->
+    <section id="overlay-pause" class="overlay hidden" aria-labelledby="pause-heading">
+      <div class="panel panel-compact">
+        <h2 id="pause-heading" class="panel-title">Paused</h2>
+        <p class="panel-copy">Take a breather among the stars.</p>
+        <div class="button-row">
+          <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
+          <button id="btn-restart" class="btn btn-secondary" type="button">Restart</button>
+          <button id="btn-quit" class="btn btn-ghost" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level complete overlay -->
+    <section id="overlay-level-complete" class="overlay hidden" aria-labelledby="level-complete-heading">
+      <div class="panel panel-compact">
+        <p id="level-complete-eyebrow" class="eyebrow">Sector Cleared</p>
+        <h2 id="level-complete-heading" class="panel-title">Level Complete</h2>
+        <p id="level-complete-summary" class="panel-copy">Ready for the next orbit.</p>
+        <div class="button-row">
+          <button id="btn-next-level" class="btn btn-primary" type="button">Next Level</button>
+          <button id="btn-lc-menu" class="btn btn-ghost" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game over overlay -->
+    <section id="overlay-gameover" class="overlay hidden" aria-labelledby="gameover-heading">
+      <div class="panel panel-compact">
+        <p class="eyebrow">Signal Lost</p>
+        <h2 id="gameover-heading" class="panel-title">Game Over</h2>
+        <p class="panel-copy">
+          Final score: <strong id="final-score">0</strong>
+          &bull; Reached level <strong id="final-level">1</strong>
+        </p>
+        <div class="button-row">
+          <button id="btn-retry" class="btn btn-primary" type="button">Play Again</button>
+          <button id="btn-go-menu" class="btn btn-ghost" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Subtle footer status for architecture/debug phase -->
+    <footer id="status-bar" class="status-bar" aria-hidden="true">
+      <span id="status-text">Ready &bull; ES Modules</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
