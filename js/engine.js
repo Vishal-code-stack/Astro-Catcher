@@ -69,6 +69,22 @@ export function isPlayingState(state) {
   return state === GameState.PLAYING_L1 || state === GameState.PLAYING_L2;
 }
 
+/** Orbital defense commands accepted directly through the typing buffer. */
+export const EVADE_COMMANDS = Object.freeze(['EVADE', 'REPEL']);
+
+export const ABILITY_CONFIG = Object.freeze({
+  REPULSOR_COOLDOWN: 2.2,
+  REPULSOR_RADIUS: 290,
+  REPULSOR_IMPULSE: 360,
+  EVADE_COOLDOWN: 1.4,
+  EVADE_RADIUS: 215,
+  EVADE_IMPULSE: 270,
+  EVADE_DASH_SPEED: 760,
+  DEFLECT_BONUS: 5,
+  DEFLECT_SAFE_SEC: 0.9,
+  BEAM_DURATION: 0.4,
+});
+
 /** @param {string} state */
 export function isIntroState(state) {
   return state === GameState.L1_INTRO || state === GameState.L2_INTRO;
@@ -113,6 +129,8 @@ export function isIntroState(state) {
  * @property {number} rotation
  * @property {number} prevRotation
  * @property {number} spin
+ * @property {boolean} deflected
+ * @property {number} deflectedTimer
  */
 
 /**
@@ -129,6 +147,8 @@ export function isIntroState(state) {
  * @property {number} rotation
  * @property {number} prevRotation
  * @property {number} spin
+ * @property {boolean} deflected
+ * @property {number} deflectedTimer
  */
 
 /**
@@ -159,6 +179,9 @@ export function isIntroState(state) {
  * @property {string} typingBuffer
  * @property {boolean} bufferLocked
  * @property {boolean} manualFocus
+ * @property {string | null} activeCommand
+ * @property {number} repulsorCooldown
+ * @property {number} evadeCooldown
  * @property {string} lastKeyStatus
  * @property {number} valuableCount
  * @property {number} debrisCount
@@ -251,6 +274,8 @@ export function createDebris(data = {}) {
     rotation,
     prevRotation: rotation,
     spin: Number.isFinite(data.spin) ? data.spin : 1.2,
+    deflected: Boolean(data.deflected),
+    deflectedTimer: Number.isFinite(data.deflectedTimer) ? data.deflectedTimer : 0,
   };
 }
 
@@ -307,6 +332,9 @@ export function createHudState(overrides = {}) {
     typingBuffer: overrides.typingBuffer ?? '',
     bufferLocked: Boolean(overrides.bufferLocked),
     manualFocus: Boolean(overrides.manualFocus),
+    activeCommand: overrides.activeCommand ?? null,
+    repulsorCooldown: Number.isFinite(overrides.repulsorCooldown) ? overrides.repulsorCooldown : 0,
+    evadeCooldown: Number.isFinite(overrides.evadeCooldown) ? overrides.evadeCooldown : 0,
     lastKeyStatus: overrides.lastKeyStatus ?? 'idle',
     valuableCount: overrides.valuableCount ?? 0,
     debrisCount: overrides.debrisCount ?? 0,
@@ -482,6 +510,9 @@ export class GameEngine {
       typingBuffer: '',
       bufferLocked: false,
       manualFocusID: null,
+      activeCommand: null,
+      repulsorCooldown: 0,
+      evadeCooldown: 0,
       lastKeyStatus: 'idle',
       keyFeedbackTimer: 0,
       /** @type {ValuableObject[]} */
@@ -490,6 +521,8 @@ export class GameEngine {
       debris: [],
       /** @type {MovingBlocker[]} */
       blockers: [],
+      beams: [],
+      pulses: [],
       particles: [],
       popups: [],
       hud: createHudState({ goal: level1.targetScore, lives: level1.startingLives }),
@@ -543,6 +576,8 @@ export class GameEngine {
           this.state.valuables = [];
           this.state.debris = [];
           this.state.blockers = [];
+          this.state.beams = [];
+          this.state.pulses = [];
           this.state.particles = [];
           this.state.popups = [];
           this.state.player.activeTargetID = null;
@@ -725,6 +760,7 @@ export class GameEngine {
     this.state.typingBuffer = '';
     this.state.bufferLocked = false;
     this.state.manualFocusID = null;
+    this.state.activeCommand = null;
     this.state.lastKeyStatus = 'idle';
     this.state.keyFeedbackTimer = 0;
   }
@@ -921,8 +957,8 @@ export class GameEngine {
   }
 
   /**
-   * Handle a single typed character: normalize to uppercase, auto-lock onto the
-   * closest matching valuable prompt, and capture immediately on exact match.
+   * Handle a single typed character: normalize to uppercase, match valuable prompts
+   * OR evade/repulsor commands, snap tracker beam on collection, and deflect debris on evade.
    * @param {string} rawChar
    * @returns {'hit' | 'complete' | 'miss' | 'ignored'}
    */
@@ -934,7 +970,38 @@ export class GameEngine {
     const candidate = this.state.typingBuffer + ch;
     const p = this.state.player;
 
-    // 1. Prefer keeping lock on active target if candidate still matches its prefix.
+    // 1. Check orbital evade/repulsor commands (EVADE / REPEL).
+    const matchedCommand = EVADE_COMMANDS.find((cmd) => cmd.startsWith(candidate));
+    if (matchedCommand) {
+      this.state.activeCommand = matchedCommand;
+      this.state.manualFocusID = null;
+      this.state.typingBuffer = candidate;
+      this.state.bufferLocked = true;
+      this.state.lastKeyStatus = 'hit';
+      this.state.keyFeedbackTimer = 0.16;
+
+      if (candidate === matchedCommand) {
+        this._resetTypingState();
+        this.state.lastKeyStatus = 'complete';
+        this.state.keyFeedbackTimer = 0.22;
+        if (matchedCommand === 'EVADE') {
+          this.triggerEvade();
+        } else {
+          this.triggerRepulsor();
+        }
+        this._emitHud(true);
+        return 'complete';
+      }
+
+      this.audio.playTypeKey();
+      this._emitHud(true);
+      return 'hit';
+    }
+
+    // Clear command lock if player pivoted cleanly to a valuable prompt.
+    this.state.activeCommand = null;
+
+    // 2. Prefer keeping lock on active target if candidate still matches its prefix.
     let target = p.activeTargetID
       ? this.state.valuables.find((v) => v.id === p.activeTargetID)
       : null;
@@ -943,7 +1010,7 @@ export class GameEngine {
       target && target.promptText.toUpperCase().startsWith(candidate);
 
     if (!activeMatches) {
-      // 2. Auto-lock onto the closest matching valuable object (tie-break by lowest TTL).
+      // 3. Auto-lock onto the closest matching valuable object (tie-break by lowest TTL).
       target = this._findClosestMatchingValuable(candidate);
       if (!target) {
         this.state.lastKeyStatus = 'miss';
@@ -952,7 +1019,6 @@ export class GameEngine {
         this._emitHud(true);
         return 'miss';
       }
-      // Re-targeting overrides any prior manual click focus that no longer matches.
       this.state.manualFocusID = null;
     }
 
@@ -962,14 +1028,15 @@ export class GameEngine {
     this.state.lastKeyStatus = 'hit';
     this.state.keyFeedbackTimer = 0.16;
 
-    // 3. Exact prompt completion immediately secures the target!
+    // 4. Exact prompt completion snaps the Catcher's tracker beam to collect & score!
     if (candidate === target.promptText.toUpperCase()) {
+      this._resetTypingState();
       this.state.lastKeyStatus = 'complete';
-      this.state.typingBuffer = '';
-      this.state.bufferLocked = false;
-      this.state.manualFocusID = null;
+      this.state.keyFeedbackTimer = 0.22;
       p.activeTargetID = null;
       this._removeValuableById(target.id);
+      this._spawnTrackerBeam(target);
+      this.audio.playTrackerBeam?.();
       this._handleValuableCatch(target);
       this._syncActiveTarget();
       this._emitHud(true);
@@ -979,6 +1046,154 @@ export class GameEngine {
     this.audio.playTypeKey();
     this._emitHud(true);
     return 'hit';
+  }
+
+  /**
+   * Fire an orbital repulsor wave deflecting nearby debris strongly away from the craft.
+   * Can be triggered by typing `REPEL`, pressing Space, or clicking the HUD chip.
+   * @returns {boolean} True if fired
+   */
+  triggerRepulsor() {
+    if (!this.isGameplayInputAllowed()) return false;
+    if (this.state.repulsorCooldown > 0) {
+      this._spawnPopup(this.state.player.x, this.state.player.y - 34, 'RECHARGING', '#f59e0b');
+      this.audio.playTypeError();
+      return false;
+    }
+
+    this.state.repulsorCooldown = ABILITY_CONFIG.REPULSOR_COOLDOWN;
+    const deflected = this._emitRepulsorWave({
+      radius: ABILITY_CONFIG.REPULSOR_RADIUS,
+      impulse: ABILITY_CONFIG.REPULSOR_IMPULSE,
+      upwardBias: 0.72,
+      color: '#22d3ee',
+      label: 'REPULSOR',
+    });
+    this.audio.playRepulsor?.(deflected);
+    this._emitHud(true);
+    return true;
+  }
+
+  /**
+   * Execute an evade dodge impulse away from the nearest debris threat + local deflection.
+   * Triggered by typing `EVADE`.
+   * @returns {boolean} True if executed
+   */
+  triggerEvade() {
+    if (!this.isGameplayInputAllowed()) return false;
+    if (this.state.evadeCooldown > 0) {
+      this._spawnPopup(this.state.player.x, this.state.player.y - 34, 'EVADE CD', '#f59e0b');
+      this.audio.playTypeError();
+      return false;
+    }
+
+    const p = this.state.player;
+    this.state.evadeCooldown = ABILITY_CONFIG.EVADE_COOLDOWN;
+
+    // Pick lateral dodge direction away from the closest debris (or toward center if none).
+    let dodgeDir = p.x > WORLD.width / 2 ? -1 : 1;
+    let nearest = null;
+    let bestDistSq = Infinity;
+    for (const deb of this.state.debris) {
+      const dx = deb.x - p.x;
+      const dy = deb.y - p.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        nearest = deb;
+      }
+    }
+    if (nearest) {
+      const away = p.x - nearest.x;
+      if (Math.abs(away) > 10) {
+        dodgeDir = away > 0 ? 1 : -1;
+      } else {
+        dodgeDir = p.x > WORLD.width / 2 ? -1 : 1;
+      }
+    }
+
+    // Apply crisp evade dash velocity & clear stale pointer pull so dodge feels snappy.
+    this.input.pointerX = null;
+    p.vx = dodgeDir * ABILITY_CONFIG.EVADE_DASH_SPEED;
+    this._spawnBurst(p.x, p.y, '#a5f3fc', 8);
+
+    const deflected = this._emitRepulsorWave({
+      radius: ABILITY_CONFIG.EVADE_RADIUS,
+      impulse: ABILITY_CONFIG.EVADE_IMPULSE,
+      upwardBias: 0.55,
+      color: '#fbbf24',
+      label: 'EVADE',
+    });
+    this.audio.playRepulsor?.(deflected);
+    this._emitHud(true);
+    return true;
+  }
+
+  /** @private — deflect all nearby debris radially away from the Catcher's path */
+  _emitRepulsorWave({ radius, impulse, upwardBias, color, label }) {
+    const p = this.state.player;
+    this.state.pulses.push({
+      x: p.x,
+      y: p.y - 6,
+      radius: 18,
+      maxRadius: radius,
+      life: 0.36,
+      maxLife: 0.36,
+      color,
+    });
+
+    let deflectedCount = 0;
+    for (const deb of this.state.debris) {
+      const dx = deb.x - p.x;
+      const dy = deb.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius) continue;
+
+      // Guarantee strong sideways deflection away from the craft path.
+      let dirX = Math.abs(dx) > 16 ? Math.sign(dx) : p.x > WORLD.width / 2 ? -1 : 1;
+      const falloff = 1 - Math.min(0.55, dist / (radius * 1.4));
+      deb.vx = dirX * impulse * (0.75 + 0.45 * falloff);
+      deb.vy = Math.min(deb.vy, -impulse * upwardBias * (0.7 + 0.3 * falloff));
+      deb.spin = dirX * Math.max(4, Math.abs(deb.spin) + 4.5);
+      deb.deflected = true;
+      deb.deflectedTimer = ABILITY_CONFIG.DEFLECT_SAFE_SEC;
+
+      deflectedCount += 1;
+      this.state.score += ABILITY_CONFIG.DEFLECT_BONUS;
+      this._spawnBurst(deb.x, deb.y, '#22d3ee', 6);
+      this._spawnPopup(deb.x, deb.y - 14, `DEFLECT +${ABILITY_CONFIG.DEFLECT_BONUS}`, '#a5f3fc');
+    }
+
+    if (deflectedCount === 0) {
+      this._spawnPopup(p.x, p.y - 34, label, color);
+    }
+
+    if (this.state.score >= this.state.levelConfig.targetScore) {
+      if (this.state.phase === GameState.PLAYING_L1) {
+        this._fsm.transition(GameState.L2_INTRO);
+      } else if (this.state.phase === GameState.PLAYING_L2) {
+        this._fsm.transition(GameState.WIN);
+      }
+    }
+
+    return deflectedCount;
+  }
+
+  /** @private — snap luminous energy tracker beam from Catcher to collected target */
+  _spawnTrackerBeam(item) {
+    const p = this.state.player;
+    this.state.beams.push({
+      id: item.id,
+      fromX: p.x,
+      fromY: p.y - p.height * 0.35,
+      toX: item.x,
+      toY: item.y,
+      color: item.kind === 'comet' ? '#22d3ee' : '#fbbf24',
+      life: ABILITY_CONFIG.BEAM_DURATION,
+      maxLife: ABILITY_CONFIG.BEAM_DURATION,
+      kind: item.kind,
+      promptText: item.promptText,
+    });
   }
 
   /**
@@ -994,11 +1209,15 @@ export class GameEngine {
     this.state.keyFeedbackTimer = 0.14;
 
     if (this.state.typingBuffer.length === 0) {
+      this.state.activeCommand = null;
       this.state.bufferLocked = this.state.manualFocusID !== null;
       if (!this.state.bufferLocked) {
         this._syncActiveTarget();
       }
+    } else if (this.state.activeCommand && this.state.activeCommand.startsWith(this.state.typingBuffer)) {
+      // Remain locked on EVADE / REPEL command prefix.
     } else {
+      this.state.activeCommand = null;
       const current = this.state.player.activeTargetID
         ? this.state.valuables.find((v) => v.id === this.state.player.activeTargetID)
         : null;
@@ -1023,12 +1242,14 @@ export class GameEngine {
     const hadState =
       this.state.typingBuffer.length > 0 ||
       this.state.bufferLocked ||
-      this.state.manualFocusID !== null;
+      this.state.manualFocusID !== null ||
+      this.state.activeCommand !== null;
     if (!hadState) return false;
 
     this.state.typingBuffer = '';
     this.state.bufferLocked = false;
     this.state.manualFocusID = null;
+    this.state.activeCommand = null;
     this.state.lastKeyStatus = 'clear';
     this.state.keyFeedbackTimer = 0.16;
     this._syncActiveTarget();
@@ -1064,6 +1285,7 @@ export class GameEngine {
 
     this.state.player.activeTargetID = closest.id;
     this.state.manualFocusID = closest.id;
+    this.state.activeCommand = null;
     // Preserve buffer if it is still a valid prefix of the clicked object; otherwise reset it.
     if (
       this.state.typingBuffer.length > 0 &&
@@ -1114,8 +1336,12 @@ export class GameEngine {
     this.clearTimers();
     this.state.valuables = [];
     this.state.debris = [];
+    this.state.beams = [];
+    this.state.pulses = [];
     this.state.particles = [];
     this.state.popups = [];
+    this.state.repulsorCooldown = 0;
+    this.state.evadeCooldown = 0;
     this.state.blockers = (this.state.levelConfig.blockers || []).map((spec, idx) =>
       createBlocker({
         id: `BLK-${this.state.level}-${idx + 1}`,
@@ -1206,6 +1432,15 @@ export class GameEngine {
 
     this._updateParticles(dt);
     this._updatePopups(dt);
+    this._updateBeams(dt);
+    this._updatePulses(dt);
+
+    if (this.state.repulsorCooldown > 0) {
+      this.state.repulsorCooldown = Math.max(0, this.state.repulsorCooldown - dt);
+    }
+    if (this.state.evadeCooldown > 0) {
+      this.state.evadeCooldown = Math.max(0, this.state.evadeCooldown - dt);
+    }
 
     if (this.state.keyFeedbackTimer > 0) {
       this.state.keyFeedbackTimer = Math.max(0, this.state.keyFeedbackTimer - dt);
@@ -1419,6 +1654,16 @@ export class GameEngine {
       deb.y += deb.vy * dt;
       deb.rotation += deb.spin * dt;
 
+      if (deb.deflectedTimer > 0) {
+        deb.deflectedTimer = Math.max(0, deb.deflectedTimer - dt);
+        if (deb.deflectedTimer === 0) deb.deflected = false;
+      }
+
+      // Gently restore downward pull on repulsed debris that stays in bounds.
+      if (deb.vy < 120) {
+        deb.vy += 260 * dt;
+      }
+
       // Gentle horizontal deflection off orbital frame walls.
       const minX = deb.radius + 24;
       const maxX = WORLD.width - deb.radius - 24;
@@ -1430,10 +1675,15 @@ export class GameEngine {
         deb.vx = -Math.abs(deb.vx);
       }
 
+      // Remove deflected debris launched clear out the top of the sector.
+      if (deb.deflected && deb.y + deb.radius < -120 && deb.vy < 0) {
+        continue;
+      }
+
       const hitX = Math.abs(deb.x - p.x) <= p.width * 0.52 + deb.radius * 0.65;
       const hitY = Math.abs(deb.y - p.y) <= p.height * 0.65 + deb.radius * 0.65;
 
-      if (hitX && hitY) {
+      if (hitX && hitY && deb.deflectedTimer <= 0) {
         this._handleDebrisHit(deb);
         if (!isPlayingState(this.state.phase)) return;
         continue;
@@ -1564,6 +1814,39 @@ export class GameEngine {
   }
 
   /** @private */
+  _updateBeams(dt) {
+    if (this.state.beams.length === 0) return;
+
+    const p = this.state.player;
+    const alive = [];
+    for (const beam of this.state.beams) {
+      beam.life -= dt;
+      if (beam.life <= 0) continue;
+      // Keep origin tethered to the moving Catcher craft during beam flash.
+      beam.fromX = p.x;
+      beam.fromY = p.y - p.height * 0.35;
+      alive.push(beam);
+    }
+    this.state.beams = alive;
+  }
+
+  /** @private */
+  _updatePulses(dt) {
+    if (this.state.pulses.length === 0) return;
+
+    const alive = [];
+    for (const pulse of this.state.pulses) {
+      pulse.life -= dt;
+      if (pulse.life <= 0) continue;
+      const progress = 1 - pulse.life / pulse.maxLife;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      pulse.radius = 18 + (pulse.maxRadius - 18) * eased;
+      alive.push(pulse);
+    }
+    this.state.pulses = alive;
+  }
+
+  /** @private */
   _updatePopups(dt) {
     if (this.state.popups.length === 0) return;
 
@@ -1608,6 +1891,9 @@ export class GameEngine {
       typingBuffer: this.state.typingBuffer,
       bufferLocked: this.state.bufferLocked,
       manualFocus: this.state.manualFocusID !== null,
+      activeCommand: this.state.activeCommand,
+      repulsorCooldown: this.state.repulsorCooldown,
+      evadeCooldown: this.state.evadeCooldown,
       lastKeyStatus: this.state.lastKeyStatus,
       valuableCount: this.state.valuables.length,
       debrisCount: this.state.debris.length,
@@ -1625,6 +1911,9 @@ export class GameEngine {
       hud.typingBuffer,
       hud.bufferLocked ? 1 : 0,
       hud.manualFocus ? 1 : 0,
+      hud.activeCommand || '',
+      hud.repulsorCooldown.toFixed(1),
+      hud.evadeCooldown.toFixed(1),
       hud.lastKeyStatus,
       hud.valuableCount,
       hud.debrisCount,

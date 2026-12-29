@@ -300,7 +300,9 @@ export class Renderer {
     this._drawOrbitalGrid(ctx, accent, state.time, state.level, state.phase);
     this._drawOrbitalTrack(ctx, state.player.y, px, accent);
     this._drawBlockers(ctx, blockers, t);
+    this._drawPulses(ctx, state.pulses);
     this._drawTargetLink(ctx, state.player, valuables, activeTargetID, t);
+    this._drawBeams(ctx, state.beams);
     this._drawIncomingWarnings(ctx, debris, state.time);
     this._drawValuables(
       ctx,
@@ -802,6 +804,96 @@ export class Renderer {
     }
   }
 
+  /** @private — render active tracker beams snapping to collected targets */
+  _drawBeams(ctx, beams) {
+    if (!beams || beams.length === 0) return;
+
+    ctx.save();
+    for (const beam of beams) {
+      const ratio = Math.max(0, beam.life / beam.maxLife);
+      const easeOut = 1 - ratio;
+
+      // Outer luminous aura
+      ctx.globalAlpha = ratio * 0.45;
+      ctx.strokeStyle = beam.color;
+      ctx.lineWidth = 14 * ratio + 2;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = beam.color;
+      ctx.shadowBlur = 22;
+      ctx.beginPath();
+      ctx.moveTo(beam.fromX, beam.fromY);
+      ctx.lineTo(beam.toX, beam.toY);
+      ctx.stroke();
+
+      // Core energy beam
+      ctx.globalAlpha = ratio * 0.92;
+      ctx.strokeStyle = beam.color;
+      ctx.lineWidth = 4.5 * ratio + 1;
+      ctx.beginPath();
+      ctx.moveTo(beam.fromX, beam.fromY);
+      ctx.lineTo(beam.toX, beam.toY);
+      ctx.stroke();
+
+      // Crisp white filament
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = ratio;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1, 2 * ratio);
+      ctx.beginPath();
+      ctx.moveTo(beam.fromX, beam.fromY);
+      ctx.lineTo(beam.toX, beam.toY);
+      ctx.stroke();
+
+      // Expanding capture ring at target anchor
+      const ringR = 12 + easeOut * 42;
+      ctx.globalAlpha = ratio * 0.85;
+      ctx.strokeStyle = beam.color;
+      ctx.lineWidth = 2 * ratio + 0.5;
+      ctx.beginPath();
+      ctx.arc(beam.toX, beam.toY, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Small emitter flare on Catcher cradle
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(beam.fromX, beam.fromY, 4 + 6 * ratio, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /** @private — render expanding repulsor / evade shockwave pulses */
+  _drawPulses(ctx, pulses) {
+    if (!pulses || pulses.length === 0) return;
+
+    ctx.save();
+    for (const pulse of pulses) {
+      const ratio = Math.max(0, pulse.life / pulse.maxLife);
+
+      ctx.globalAlpha = ratio * 0.8;
+      ctx.strokeStyle = pulse.color;
+      ctx.lineWidth = 3 * ratio + 1;
+      ctx.shadowColor = pulse.color;
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(pulse.x, pulse.y, pulse.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Secondary inner dashed arc ring
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = ratio * 0.45;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([8, 10]);
+      ctx.beginPath();
+      ctx.arc(pulse.x, pulse.y, Math.max(8, pulse.radius * 0.82), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
   /** @private — render warning amber/red debris tokens */
   _drawDebris(ctx, debris, alpha, time) {
     if (!debris || debris.length === 0) return;
@@ -814,6 +906,19 @@ export class Renderer {
       ctx.save();
       ctx.translate(ex, ey);
       this._drawDebrisToken(ctx, deb.radius, erot, time);
+
+      // Deflected cyan safe-halo when repulsed away from the craft's path
+      if (deb.deflectedTimer > 0) {
+        ctx.strokeStyle = PALETTE.cyanBright;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = PALETTE.cyan;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, deb.radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
       ctx.restore();
     }
   }

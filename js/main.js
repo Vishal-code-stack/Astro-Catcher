@@ -28,6 +28,8 @@ function bootstrap() {
     hudBufferMode: getElement('hud-buffer-mode'),
     hudBufferTyped: getElement('hud-buffer-typed'),
     hudBufferRest: getElement('hud-buffer-rest'),
+    btnRepulsor: /** @type {HTMLButtonElement} */ (getElement('btn-repulsor')),
+    hudRepulsorStatus: getElement('hud-repulsor-status'),
 
     hudScore: getElement('hud-score'),
     hudGoal: getElement('hud-goal'),
@@ -180,9 +182,10 @@ function bootstrap() {
       ui.hudCountDebris.textContent = String(hud.debrisCount ?? 0);
       ui.hudCountBlockers.textContent = String(hud.blockerCount ?? 0);
 
-      // Update active typing buffer readout & lock state
+      // Update active typing buffer readout, command mode, and repulsor chip
       const typed = hud.typingBuffer || '';
-      const prompt = (hud.activePrompt || '').toUpperCase();
+      const activeCmd = hud.activeCommand || '';
+      const prompt = (activeCmd || hud.activePrompt || '').toUpperCase();
       const rest = prompt && prompt.startsWith(typed) ? prompt.slice(typed.length) : prompt;
 
       ui.hudBufferTyped.textContent = typed;
@@ -190,17 +193,25 @@ function bootstrap() {
 
       const isLocked = Boolean(hud.bufferLocked || hud.manualFocus);
       const isError = hud.lastKeyStatus === 'miss';
+      const isCmd = Boolean(activeCmd);
 
-      ui.hudBuffer.classList.toggle('is-locked', isLocked && !isError);
+      ui.hudBuffer.classList.toggle('is-locked', isLocked && !isError && !isCmd);
+      ui.hudBuffer.classList.toggle('is-cmd', isCmd && !isError);
       ui.hudBuffer.classList.toggle('is-error', isError);
 
       ui.hudBufferMode.textContent = isError
         ? 'MISS'
-        : hud.manualFocus
-          ? 'FOCUS'
-          : hud.bufferLocked
-            ? 'LOCKED'
-            : 'AUTO';
+        : isCmd
+          ? 'CMD'
+          : hud.manualFocus
+            ? 'FOCUS'
+            : hud.bufferLocked
+              ? 'LOCKED'
+              : 'AUTO';
+
+      const repelCd = hud.repulsorCooldown || 0;
+      ui.btnRepulsor.disabled = repelCd > 0 || !isPlayingState(hud.phase);
+      ui.hudRepulsorStatus.textContent = repelCd > 0 ? `${repelCd.toFixed(1)}s` : 'RDY';
     },
     onTransitionLock: syncTransitionLockUI,
     onStatus(text) {
@@ -245,6 +256,10 @@ function bootstrap() {
 
   ui.btnMute.addEventListener('click', handleMuteToggle);
   ui.btnMenuMute.addEventListener('click', handleMuteToggle);
+  ui.btnRepulsor.addEventListener('click', () => {
+    unlockAudio();
+    engine.triggerRepulsor();
+  });
 
   // ---- Keyboard controls (typing buffer, Backspace, ESC clear, Arrow steer) ----
   window.addEventListener('keydown', (event) => {
@@ -291,8 +306,12 @@ function bootstrap() {
       return;
     }
 
-    // Active gameplay typing capture (case-normalized in engine).
+    // Active gameplay typing capture & Space repulsor pulse.
     if (playing && !hasModifier) {
+      if (key === ' ' && !event.repeat) {
+        engine.triggerRepulsor();
+        return;
+      }
       if (key === 'backspace') {
         engine.handleBackspace();
         return;

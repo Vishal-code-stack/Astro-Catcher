@@ -94,7 +94,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 6 &bull; Typing Input &amp; Buffer Lock</p>
+        <p class="eyebrow">Phase 7 &bull; Collection &amp; Evasion</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
@@ -125,8 +125,8 @@
           </button>
         </div>
         <p class="controls-hint">
-          TYPE <kbd>A</kbd>-<kbd>Z</kbd> &bull; EDIT <kbd>BKSP</kbd> &bull; CLEAR <kbd>ESC</kbd>
-          &bull; MOVE <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> &bull; FOCUS CLICK
+          TYPE PROMPT TO BEAM &bull; <kbd>EVADE</kbd>/<kbd>REPEL</kbd> OR <kbd>SPACE</kbd> TO DEFLECT
+          &bull; <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> MOVE
         </p>
       </div>
     </section>
@@ -195,13 +195,21 @@
       </div>
     </section>
 
-    <!-- Active typing buffer indicator -->
+    <!-- Active typing buffer & repulsor indicator -->
     <div id="hud-buffer" class="hud-buffer hidden" aria-live="polite" aria-label="Active typing buffer">
       <span id="hud-buffer-mode" class="buffer-mode">AUTO</span>
       <span class="buffer-prompt-glyph" aria-hidden="true">&gt;</span>
       <span class="buffer-readout">
         <span id="hud-buffer-typed" class="buffer-typed"></span><span id="hud-buffer-rest" class="buffer-rest"></span><span class="buffer-caret" aria-hidden="true">_</span>
       </span>
+      <button
+        id="btn-repulsor"
+        class="repulsor-chip"
+        type="button"
+        title="Trigger Repulsor Pulse (Space or type REPEL / EVADE)"
+      >
+        REPEL <span id="hud-repulsor-status">RDY</span>
+      </button>
     </div>
 
     <!-- Subtle footer status for architecture/debug phase -->

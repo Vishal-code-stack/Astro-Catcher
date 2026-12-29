@@ -137,6 +137,19 @@ export class AudioManager {
     this._tone({ type: 'sine', startFreq: 600, endFreq: 860, duration: 0.07, gain: 0.18 });
   }
 
+  playTrackerBeam() {
+    this._tone({ type: 'sine', startFreq: 480, endFreq: 1180, duration: 0.18, gain: 0.24 });
+    this._tone({ type: 'triangle', startFreq: 960, endFreq: 1520, duration: 0.16, gain: 0.18, delay: 0.04 });
+  }
+
+  playRepulsor(deflectedCount = 0) {
+    this._tone({ type: 'sawtooth', startFreq: 260, endFreq: 85, duration: 0.22, gain: 0.22 });
+    this._tone({ type: 'sine', startFreq: 380, endFreq: 760, duration: 0.18, gain: 0.2, delay: 0.02 });
+    if (deflectedCount > 0) {
+      this._tone({ type: 'triangle', startFreq: 720, endFreq: 1080, duration: 0.12, gain: 0.22, delay: 0.08 });
+    }
+  }
+
   playCatch() {
     this._tone({ type: 'sine', startFreq: 520, endFreq: 780, duration: 0.11, gain: 0.32 });
     this._tone({ type: 'triangle', startFreq: 780, endFreq: 1040, duration: 0.12, gain: 0.18, delay: 0.04 });
