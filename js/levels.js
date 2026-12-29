@@ -49,6 +49,25 @@ export const VALUABLE_PROMPTS = Object.freeze({
   ]),
 });
 
+/** Escalated Level 2+ mixed cosmic & alphanumeric prompts (6-8 chars, readable). */
+export const VALUABLE_PROMPTS_L2 = Object.freeze({
+  star: Object.freeze([
+    { label: 'STAR-X1', promptText: 'NEBULA' },
+    { label: 'STAR-X2', promptText: 'PHOTON' },
+    { label: 'STAR-X3', promptText: 'QUASAR' },
+    { label: 'STAR-X4', promptText: 'VORTEX' },
+    { label: 'STAR-X5', promptText: 'PULSAR7' },
+    { label: 'STAR-X6', promptText: 'SOLAR9' },
+  ]),
+  comet: Object.freeze([
+    { label: 'COMET-X1', promptText: 'ECLIPSE' },
+    { label: 'COMET-X2', promptText: 'SOLARIS' },
+    { label: 'COMET-X3', promptText: 'ORION9' },
+    { label: 'COMET-X4', promptText: 'ZENITH5' },
+    { label: 'COMET-X5', promptText: 'COMET42' },
+  ]),
+});
+
 /** @type {readonly LevelConfig[]} */
 export const LEVELS = Object.freeze([
   {
@@ -68,14 +87,15 @@ export const LEVELS = Object.freeze([
   },
   {
     level: 2,
-    name: 'Meteor Drift',
+    name: 'Meteor Drift (Escalated)',
     targetScore: 250,
     startingLives: 3,
-    timeLimit: 65,
-    spawnInterval: 0.88,
-    fallSpeedMin: 170,
-    fallSpeedMax: 265,
-    weights: { star: 0.58, comet: 0.2, hazard: 0.22 },
+    timeLimit: 50,
+    spawnInterval: 0.68,
+    minSpacing: 84,
+    fallSpeedMin: 185,
+    fallSpeedMax: 285,
+    weights: { star: 0.56, comet: 0.22, hazard: 0.22 },
     blockers: Object.freeze([
       {
         lane: 1,
@@ -183,12 +203,15 @@ export function pickSpawnKind(levelConfig, rng = Math.random) {
 
 /**
  * Pick structured label & typing prompt text for a valuable space object.
+ * Level 2+ uses slightly longer mixed cosmic/alphanumeric prompts.
  * @param {'star' | 'comet'} kind
+ * @param {number} [level=1]
  * @param {() => number} [rng=Math.random]
  * @returns {{ label: string, promptText: string }}
  */
-export function pickValuableMetadata(kind, rng = Math.random) {
-  const pool = kind === 'comet' ? VALUABLE_PROMPTS.comet : VALUABLE_PROMPTS.star;
+export function pickValuableMetadata(kind, level = 1, rng = Math.random) {
+  const bank = level >= 2 ? VALUABLE_PROMPTS_L2 : VALUABLE_PROMPTS;
+  const pool = kind === 'comet' ? bank.comet : bank.star;
   const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)));
   return pool[idx];
 }

@@ -1826,7 +1826,7 @@ export class GameEngine {
       return;
     }
 
-    const meta = pickValuableMetadata(kind);
+    const meta = pickValuableMetadata(kind, this.state.level);
     const seq = String(this._nextValuableSeq++).padStart(2, '0');
     const id = `${kind === 'comet' ? 'CMT' : 'STR'}-${seq}`;
     const ttl = Math.max(3.5, Math.min(10, (WORLD.height + 80) / speed + 1.2));
