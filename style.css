@@ -252,6 +252,25 @@ body {
   background: var(--gold);
 }
 
+.hud-timer-pill::before {
+  background: var(--amber);
+}
+
+#hud-timer {
+  color: var(--cyan-bright);
+  min-width: 3.5ch;
+}
+
+#hud-timer.is-warn {
+  color: var(--amber);
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.4);
+}
+
+#hud-timer.is-crit {
+  color: var(--danger-bright);
+  text-shadow: 0 0 12px var(--danger-glow);
+}
+
 /* Compact entity & active-target telemetry strip */
 .hud-telemetry {
   position: absolute;

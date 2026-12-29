@@ -34,6 +34,8 @@ function bootstrap() {
     hudScore: getElement('hud-score'),
     hudGoal: getElement('hud-goal'),
     hudLevel: getElement('hud-level'),
+    hudTimerPill: getElement('hud-timer-pill'),
+    hudTimer: getElement('hud-timer'),
     hudState: getElement('hud-state'),
     hudCombo: getElement('hud-combo'),
     hudHull: getElement('hud-hull'),
@@ -67,6 +69,7 @@ function bootstrap() {
 
     btnStart: /** @type {HTMLButtonElement} */ (getElement('btn-start')),
     btnMenuMute: getElement('btn-menu-mute'),
+    btnHudRestart: /** @type {HTMLButtonElement} */ (getElement('btn-hud-restart')),
     btnMute: getElement('btn-mute'),
     btnPause: /** @type {HTMLButtonElement} */ (getElement('btn-pause')),
 
@@ -198,6 +201,16 @@ function bootstrap() {
       ui.hudHullFill.classList.toggle('is-warn', isWarn);
       ui.hudHullFill.classList.toggle('is-crit', isCrit);
 
+      // Level 2 countdown timer
+      const hasTimer = hud.timeRemaining !== null && hud.timeRemaining !== undefined;
+      ui.hudTimerPill.classList.toggle('hidden', !hasTimer);
+      if (hasTimer) {
+        const secs = Math.max(0, Math.ceil(hud.timeRemaining));
+        ui.hudTimer.textContent = `${secs}s`;
+        ui.hudTimer.classList.toggle('is-warn', secs <= 20 && secs > 10);
+        ui.hudTimer.classList.toggle('is-crit', secs <= 10);
+      }
+
       ui.hudTargetId.textContent = hud.activeTargetID || 'SCANNING';
       ui.hudTargetPrompt.textContent = hud.activePrompt || '---';
       ui.hudCountValuables.textContent = String(hud.valuableCount ?? 0);
@@ -263,6 +276,7 @@ function bootstrap() {
   bindClick(ui.btnIntroMenu, () => engine.returnToTitle());
 
   bindClick(ui.btnPause, () => engine.togglePause());
+  bindClick(ui.btnHudRestart, () => engine.startNewGame());
   bindClick(ui.btnResume, () => engine.resume());
   bindClick(ui.btnRestart, () => engine.startNewGame());
   bindClick(ui.btnQuit, () => engine.returnToTitle());

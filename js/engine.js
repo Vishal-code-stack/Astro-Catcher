@@ -340,6 +340,7 @@ export function sweptCircleVsAABB(circle, box) {
  * @property {number} combo
  * @property {number} bestCombo
  * @property {number} comboMultiplier
+ * @property {number | null} timeRemaining
  * @property {string} phase
  * @property {string | null} activeTargetID
  * @property {string} activeTargetLabel
@@ -498,6 +499,7 @@ export function createHudState(overrides = {}) {
     combo: overrides.combo ?? 0,
     bestCombo: overrides.bestCombo ?? 0,
     comboMultiplier: overrides.comboMultiplier ?? 1,
+    timeRemaining: overrides.timeRemaining ?? null,
     phase: overrides.phase ?? GameState.TITLE,
     activeTargetID: overrides.activeTargetID ?? null,
     activeTargetLabel: overrides.activeTargetLabel ?? '',
@@ -685,6 +687,7 @@ export class GameEngine {
       shake: { x: 0, y: 0, dirX: 0, dirY: 0, intensity: 0, timer: 0, duration: 0 },
       level: 1,
       levelConfig: level1,
+      timeRemaining: null,
       inputLocked: true,
       transitionLockDuration: 0,
       transitionLockRemaining: 0,
@@ -783,6 +786,7 @@ export class GameEngine {
           this.state.score = 0;
           this.state.level = 1;
           this.state.levelConfig = getLevelConfig(1);
+          this.state.timeRemaining = null;
           this.state.hull = PENALTY_CONFIG.MAX_HULL;
           this.state.lives = this.state.levelConfig.startingLives;
           this.state.combo = 0;
@@ -824,6 +828,7 @@ export class GameEngine {
           this._pausedFrom = null;
           this.state.level = 2;
           this.state.levelConfig = getLevelConfig(2);
+          this.state.timeRemaining = this.state.levelConfig.timeLimit ?? 65;
           // Reward clearing Sector 1 with a fair +25 hull repair.
           this.state.hull = Math.min(PENALTY_CONFIG.MAX_HULL, this.state.hull + PENALTY_CONFIG.SECTOR_REPAIR);
           this.state.lives = Math.max(1, Math.ceil((this.state.hull / PENALTY_CONFIG.MAX_HULL) * 3));
@@ -845,6 +850,7 @@ export class GameEngine {
           this.state.phase = GameState.PLAYING_L2;
           this.state.level = 2;
           this.state.levelConfig = getLevelConfig(2);
+          this.state.timeRemaining = this.state.levelConfig.timeLimit ?? 65;
           if (from === GameState.L2_INTRO) {
             this.spawnTimer = 0.4;
           }
@@ -1681,6 +1687,16 @@ export class GameEngine {
       return;
     }
 
+    if (this.state.timeRemaining !== null) {
+      this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+      if (this.state.timeRemaining === 0) {
+        this._spawnPopup(this.state.player.x, this.state.player.y - 38, 'TIME UP', '#fb7185');
+        this._emitHud(true);
+        this._fsm.transition(GameState.LOSE);
+        return;
+      }
+    }
+
     this._updateTimers(dt);
     this._updatePlayer(dt);
     this._updateBlockers(dt);
@@ -2276,6 +2292,7 @@ export class GameEngine {
       combo: this.state.combo,
       bestCombo: this.state.bestCombo,
       comboMultiplier: this._getComboMultiplier(),
+      timeRemaining: this.state.timeRemaining,
       phase: this.state.phase,
       activeTargetID: active ? active.id : null,
       activeTargetLabel: active ? active.label : '',
@@ -2300,6 +2317,7 @@ export class GameEngine {
       hud.hull,
       hud.combo,
       hud.comboMultiplier,
+      hud.timeRemaining === null ? '' : Math.ceil(hud.timeRemaining),
       hud.phase,
       hud.activeTargetID || '',
       hud.activePrompt,

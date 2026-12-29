@@ -76,6 +76,7 @@ export const LEVELS = Object.freeze([
     name: 'Meteor Drift',
     targetScore: 250,
     startingLives: 3,
+    timeLimit: 65,
     spawnInterval: 0.88,
     fallSpeedMin: 170,
     fallSpeedMax: 265,

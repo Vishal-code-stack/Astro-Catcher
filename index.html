@@ -33,6 +33,10 @@
           <span class="hud-label">Level</span>
           <span id="hud-level" class="hud-value">1</span>
         </div>
+        <div id="hud-timer-pill" class="hud-pill hud-timer-pill hidden">
+          <span class="hud-label">Time</span>
+          <span id="hud-timer" class="hud-value">65s</span>
+        </div>
         <div class="hud-pill hud-state-pill">
           <span class="hud-label">State</span>
           <span id="hud-state" class="hud-value">TITLE</span>
@@ -55,6 +59,15 @@
           <span class="hud-label">Lives</span>
           <span id="hud-lives" class="hud-value" aria-label="Lives remaining">3</span>
         </div>
+        <button
+          id="btn-hud-restart"
+          class="icon-btn"
+          type="button"
+          aria-label="Restart mission"
+          title="Restart Mission"
+        >
+          ↻
+        </button>
         <button
           id="btn-mute"
           class="icon-btn"
@@ -105,7 +118,7 @@
     <!-- Main menu overlay -->
     <section id="overlay-menu" class="overlay" aria-labelledby="title-heading">
       <div class="panel">
-        <p class="eyebrow">Phase 10 &bull; Visual Telegraph &amp; FX</p>
+        <p class="eyebrow">Phase 11 &bull; HUD &amp; Realtime Counters</p>
         <h1 id="title-heading" class="game-title">ASTRO CATCHER</h1>
         <p class="panel-copy">
           Pilot your orbital catcher across the sector grid. Secure glowing cosmic assets and evade incoming debris.
