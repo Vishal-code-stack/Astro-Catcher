@@ -118,6 +118,17 @@ export class Renderer {
     const height = Math.max(1, Math.round(rect.height || window.innerHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+    const dimsChanged =
+      width !== this.width || height !== this.height || dpr !== this.dpr;
+    if (!dimsChanged && this.stars.length > 0) {
+      return {
+        width: this.width,
+        height: this.height,
+        dpr: this.dpr,
+        playfield: { ...this.playfield },
+      };
+    }
+
     this.width = width;
     this.height = height;
     this.dpr = dpr;

@@ -311,6 +311,11 @@ function bootstrap() {
 
   // ---- Keyboard controls (typing buffer, Backspace, ESC clear, Arrow steer) ----
   window.addEventListener('keydown', (event) => {
+    // Guard against IME / dead-key composition glitches.
+    if (event.isComposing || event.keyCode === 229 || event.key === 'Process' || event.key === 'Dead') {
+      return;
+    }
+
     unlockAudio();
 
     const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
@@ -424,11 +429,15 @@ function bootstrap() {
   renderer.watchDpr(() => engine.handleResize());
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && isPlayingState(engine.state.phase)) {
-      engine.pause();
-    } else if (!document.hidden) {
+    if (document.hidden) {
+      engine.forcePause();
+    } else {
       engine.resetClock();
     }
+  });
+
+  window.addEventListener('blur', () => {
+    engine.forcePause();
   });
 
   syncMuteButtons();

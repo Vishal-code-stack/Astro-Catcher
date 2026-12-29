@@ -56,6 +56,14 @@ export const MAX_FRAME_DT = 0.05;
 /** Spiral-of-death cap on fixed updates executed in a single rendered frame. */
 export const MAX_STEPS_PER_FRAME = 5;
 
+/** Hard memory caps for transient FX arrays to prevent unbounded growth. */
+export const FX_CAPS = Object.freeze({
+  PARTICLES: 240,
+  POPUPS: 24,
+  BEAMS: 12,
+  PULSES: 8,
+});
+
 /** Transition lock durations (seconds) preventing accidental keystroke skips. */
 export const LOCK_DURATIONS = Object.freeze({
   INTRO: 1.0,
@@ -1082,6 +1090,11 @@ export class GameEngine {
   /** Begin a new mission from TITLE, WIN, LOSE, or PAUSED (always enters L1_INTRO first). */
   startNewGame() {
     if (!this.isScreenActionAllowed()) return false;
+    this.state.time = 0;
+    this.state.tick = 0;
+    this._nextValuableSeq = 1;
+    this._nextDebrisSeq = 1;
+    this._lastHudSignature = '';
     return this._fsm.transition(GameState.L1_INTRO);
   }
 
@@ -1100,6 +1113,16 @@ export class GameEngine {
   /** Pause active gameplay (blocked during intros, result screens, and lock windows). */
   pause() {
     if (!isPlayingState(this.state.phase) || !this.isScreenActionAllowed()) return false;
+    return this._fsm.transition(GameState.PAUSED);
+  }
+
+  /**
+   * Unconditionally pause active gameplay when the browser tab loses focus/visibility,
+   * bypassing transition locks so background tabs never keep ticking.
+   */
+  forcePause() {
+    this.resetInput();
+    if (!isPlayingState(this.state.phase)) return false;
     return this._fsm.transition(GameState.PAUSED);
   }
 
@@ -2204,6 +2227,11 @@ export class GameEngine {
 
   /** @private */
   _spawnBurst(x, y, color, count) {
+    const cap = FX_CAPS.PARTICLES;
+    if (this.state.particles.length + count > cap) {
+      const overflow = this.state.particles.length + count - cap;
+      this.state.particles.splice(0, Math.min(overflow, this.state.particles.length));
+    }
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
       const speed = 70 + Math.random() * 140;
@@ -2242,6 +2270,9 @@ export class GameEngine {
 
   /** @private */
   _spawnPopup(x, y, text, color) {
+    if (this.state.popups.length >= FX_CAPS.POPUPS) {
+      this.state.popups.shift();
+    }
     this.state.popups.push({
       x,
       y,
