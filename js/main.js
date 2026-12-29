@@ -158,29 +158,40 @@ function bootstrap() {
     }
   });
 
-  // ---- Pointer / Touch controls ----
-  const updatePointer = (clientX) => {
-    const rect = canvas.getBoundingClientRect();
-    engine.setPointerX(clientX - rect.left);
+  // ---- Pointer / Touch controls (mapped into centered orbital playfield) ----
+  const updatePointer = (clientX, clientY) => {
+    const pos = renderer.viewportToWorld(clientX, clientY);
+    engine.setPointerX(pos.x);
   };
 
   canvas.addEventListener('pointerdown', (event) => {
     unlockAudio();
-    updatePointer(event.clientX);
+    updatePointer(event.clientX, event.clientY);
   });
 
   canvas.addEventListener('pointermove', (event) => {
     if (engine.state.phase === GameState.PLAYING) {
-      updatePointer(event.clientX);
+      updatePointer(event.clientX, event.clientY);
     }
   });
 
-  // ---- Responsive resize & tab visibility ----
-  window.addEventListener('resize', () => engine.handleResize());
+  // ---- Responsive resize, DPR watcher & tab visibility ----
+  const appShell = getElement('app');
+  const onResize = () => engine.handleResize();
+
+  if (typeof window.ResizeObserver === 'function') {
+    const resizeObserver = new window.ResizeObserver(onResize);
+    resizeObserver.observe(appShell);
+  }
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  renderer.watchDpr(() => engine.handleResize());
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && engine.state.phase === GameState.PLAYING) {
       engine.pause();
+    } else if (!document.hidden) {
+      engine.resetClock();
     }
   });
 

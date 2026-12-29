@@ -1,10 +1,15 @@
 /**
  * engine.js
- * Core simulation loop, state machine, input controller, and entity pipeline
- * for Astro Catcher. Decoupled from DOM overlays via callbacks.
+ * Deterministic fixed-timestep simulation loop, delta-time clamping,
+ * spiral-of-death safeguard, typing-timer scheduler, state machine,
+ * and entity pipeline for Astro Catcher.
+ *
+ * Physics, spawn intervals, and typing timers all advance inside `_fixedStep(FIXED_DT)`
+ * using WORLD coordinates so gameplay feels identical across 60Hz, 120Hz, and 144Hz displays.
  */
 
 import { getLevelConfig, pickSpawnKind } from './levels.js';
+import { WORLD } from './render.js';
 
 export const GameState = Object.freeze({
   MENU: 'menu',
@@ -14,7 +19,14 @@ export const GameState = Object.freeze({
   GAMEOVER: 'gameover',
 });
 
-const MAX_DT = 0.05; // Clamp frame delta (50 ms) to keep simulation stable across tabs.
+/** Fixed simulation step: 60 Hz (16.6667 ms). */
+export const FIXED_DT = 1 / 60;
+
+/** Maximum real frame delta accepted (50 ms) to prevent jumps after tab switches. */
+export const MAX_FRAME_DT = 0.05;
+
+/** Spiral-of-death cap on fixed updates executed in a single rendered frame. */
+export const MAX_STEPS_PER_FRAME = 5;
 
 export class GameEngine {
   /**
@@ -24,18 +36,36 @@ export class GameEngine {
    * @param {(phase: string, snapshot: Object) => void} [options.onStateChange]
    * @param {(hud: Object) => void} [options.onHudChange]
    * @param {(text: string) => void} [options.onStatus]
+   * @param {(metrics: Object) => void} [options.onTelemetry]
    */
-  constructor({ renderer, audio, onStateChange, onHudChange, onStatus }) {
+  constructor({ renderer, audio, onStateChange, onHudChange, onStatus, onTelemetry }) {
     this.renderer = renderer;
     this.audio = audio;
     this.onStateChange = onStateChange || (() => {});
     this.onHudChange = onHudChange || (() => {});
     this.onStatus = onStatus || (() => {});
+    this.onTelemetry = onTelemetry || (() => {});
 
     this.rafId = 0;
     this.lastTimestamp = 0;
-    this.spawnTimer = 0;
+    this.accumulator = 0;
     this.running = false;
+    this.spawnTimer = 0;
+
+    // Deterministic timer scheduler advanced only by FIXED_DT (for typing prompts & wave events).
+    this._nextTimerId = 1;
+    /** @type {Array<{ id: number, remaining: number, callback: () => void, repeat: number | null }>} */
+    this._timers = [];
+
+    // Smoothed frame-rate telemetry.
+    this._telemetry = {
+      frameCount: 0,
+      tickCount: 0,
+      elapsed: 0,
+      fps: 60,
+      ups: 60,
+      clampedFrames: 0,
+    };
 
     this.input = {
       left: false,
@@ -43,44 +73,87 @@ export class GameEngine {
       pointerX: null,
     };
 
+    const startX = WORLD.width / 2;
+    const startY = WORLD.height - 62;
+
     this.state = {
       phase: GameState.MENU,
-      time: 0,
+      time: 0, // Monotonic simulation clock in seconds (fixed-step driven)
+      tick: 0, // Total fixed steps executed
       score: 0,
       lives: 3,
       level: 1,
       levelConfig: getLevelConfig(1),
       player: {
-        x: renderer.width / 2,
-        y: renderer.height - 64,
+        x: startX,
+        y: startY,
+        prevX: startX,
+        prevY: startY,
         vx: 0,
         width: 96,
         height: 28,
-        speed: 560,
+        speed: 580,
       },
       entities: [],
       particles: [],
     };
   }
 
-  /** Start the render/update loop in the menu state. */
+  /** Start the fixed-timestep update loop and render cycle. */
   start() {
     if (this.running) return;
     this.running = true;
-    this.lastTimestamp = performance.now();
+    this.resetClock();
     this._syncPlayerBounds();
     this._emitState();
     this._emitHud();
-    this.onStatus('Ready • ES Modules');
+    this._emitTelemetry();
 
     const loop = (timestamp) => {
       if (!this.running) return;
+
       const rawDt = (timestamp - this.lastTimestamp) / 1000;
       this.lastTimestamp = timestamp;
-      const dt = Math.min(Math.max(rawDt, 0), MAX_DT);
 
-      this._tick(dt);
-      this.renderer.render(this.state);
+      // Guard against negative or huge frame deltas (clock skew, tab suspend, debugger pause).
+      const safeRaw = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0;
+      if (safeRaw > MAX_FRAME_DT) {
+        this._telemetry.clampedFrames += 1;
+      }
+      const clampedDt = Math.min(safeRaw, MAX_FRAME_DT);
+
+      if (this.state.phase !== GameState.PAUSED) {
+        this.accumulator += clampedDt;
+
+        let steps = 0;
+        while (this.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+          this._fixedStep(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+          steps += 1;
+          this._telemetry.tickCount += 1;
+        }
+
+        // If we hit the spiral-of-death cap, discard leftover debt so simulation stays responsive.
+        if (steps === MAX_STEPS_PER_FRAME && this.accumulator > FIXED_DT) {
+          this.accumulator = 0;
+        }
+      }
+
+      const alpha = this.state.phase === GameState.PAUSED ? 1 : this.accumulator / FIXED_DT;
+      this.renderer.render(this.state, alpha);
+
+      // Update lightweight telemetry every 0.5 s.
+      this._telemetry.frameCount += 1;
+      this._telemetry.elapsed += clampedDt;
+      if (this._telemetry.elapsed >= 0.5) {
+        this._telemetry.fps = Math.round(this._telemetry.frameCount / this._telemetry.elapsed);
+        this._telemetry.ups = Math.round(this._telemetry.tickCount / this._telemetry.elapsed);
+        this._telemetry.frameCount = 0;
+        this._telemetry.tickCount = 0;
+        this._telemetry.elapsed = 0;
+        this._emitTelemetry();
+      }
+
       this.rafId = window.requestAnimationFrame(loop);
     };
 
@@ -96,10 +169,55 @@ export class GameEngine {
     }
   }
 
-  /** Keep canvas size and player position aligned on window resize. */
+  /**
+   * Reset timing reference & leftover accumulator so resuming after a pause or
+   * tab switch never produces a catch-up jump.
+   */
+  resetClock() {
+    this.lastTimestamp = performance.now();
+    this.accumulator = 0;
+  }
+
+  /** Keep canvas backing store and centered playfield updated on resize/DPR change. */
   handleResize() {
     this.renderer.resize();
     this._syncPlayerBounds();
+    this._emitTelemetry();
+  }
+
+  /**
+   * Schedule a deterministic simulation timer driven strictly by FIXED_DT.
+   * Ideal for typing word deadlines, wave cues, and combo decay windows.
+   * @param {number} durationSec
+   * @param {() => void} callback
+   * @param {Object} [opts]
+   * @param {boolean} [opts.repeat=false]
+   * @returns {number} Timer handle ID
+   */
+  scheduleTimer(durationSec, callback, { repeat = false } = {}) {
+    const id = this._nextTimerId++;
+    const safeDuration = Math.max(FIXED_DT, durationSec);
+    this._timers.push({
+      id,
+      remaining: safeDuration,
+      callback,
+      repeat: repeat ? safeDuration : null,
+    });
+    return id;
+  }
+
+  /**
+   * Cancel a previously scheduled fixed-step timer.
+   * @param {number} id
+   */
+  cancelTimer(id) {
+    const idx = this._timers.findIndex((t) => t.id === id);
+    if (idx !== -1) this._timers.splice(idx, 1);
+  }
+
+  /** Clear all active fixed-step timers. */
+  clearTimers() {
+    this._timers.length = 0;
   }
 
   /** Start a fresh run from level 1. */
@@ -109,9 +227,10 @@ export class GameEngine {
     this.state.levelConfig = getLevelConfig(1);
     this.state.lives = this.state.levelConfig.startingLives;
     this._resetRound();
+    this.resetClock();
     this._setPhase(GameState.PLAYING);
     this._emitHud();
-    this.onStatus(`Level ${this.state.level} • ${this.state.levelConfig.name}`);
+    this._emitTelemetry();
   }
 
   /** Advance to the next level while preserving score. */
@@ -119,9 +238,10 @@ export class GameEngine {
     this.state.level += 1;
     this.state.levelConfig = getLevelConfig(this.state.level);
     this._resetRound();
+    this.resetClock();
     this._setPhase(GameState.PLAYING);
     this._emitHud();
-    this.onStatus(`Level ${this.state.level} • ${this.state.levelConfig.name}`);
+    this._emitTelemetry();
   }
 
   pause() {
@@ -132,9 +252,9 @@ export class GameEngine {
 
   resume() {
     if (this.state.phase !== GameState.PAUSED) return;
-    this.lastTimestamp = performance.now();
+    this.resetClock();
     this._setPhase(GameState.PLAYING);
-    this.onStatus(`Level ${this.state.level} • ${this.state.levelConfig.name}`);
+    this._emitTelemetry();
   }
 
   togglePause() {
@@ -146,11 +266,13 @@ export class GameEngine {
   }
 
   returnToMenu() {
+    this.clearTimers();
     this.state.entities = [];
     this.state.particles = [];
     this.input.pointerX = null;
+    this.resetClock();
     this._setPhase(GameState.MENU);
-    this.onStatus('Ready • ES Modules');
+    this._emitTelemetry();
   }
 
   /** @param {'left' | 'right'} dir @param {boolean} pressed */
@@ -161,18 +283,23 @@ export class GameEngine {
     }
   }
 
-  /** @param {number | null} x */
-  setPointerX(x) {
-    this.input.pointerX = x;
+  /**
+   * Set target X in logical WORLD coordinates (0..WORLD.width).
+   * @param {number | null} worldX
+   */
+  setPointerX(worldX) {
+    this.input.pointerX = worldX;
   }
 
   /** @private */
   _resetRound() {
+    this.clearTimers();
     this.state.entities = [];
     this.state.particles = [];
     this.spawnTimer = 0.45;
     this.input.pointerX = null;
-    this.state.player.x = this.renderer.width / 2;
+    this.state.player.x = WORLD.width / 2;
+    this.state.player.prevX = WORLD.width / 2;
     this.state.player.vx = 0;
     this._syncPlayerBounds();
   }
@@ -186,18 +313,36 @@ export class GameEngine {
   /** @private */
   _syncPlayerBounds() {
     const p = this.state.player;
-    p.y = Math.max(80, this.renderer.height - 64);
-    const half = p.width / 2 + 12;
-    p.x = Math.min(Math.max(p.x, half), Math.max(half, this.renderer.width - half));
+    p.y = WORLD.height - 62;
+    p.prevY = p.y;
+    const half = p.width / 2 + 24;
+    p.x = Math.min(Math.max(p.x, half), WORLD.width - half);
+    p.prevX = p.x;
   }
 
-  /** @private */
-  _tick(dt) {
-    this.state.time += dt;
+  /** @private — snapshot previous positions for sub-frame render interpolation */
+  _snapshotPreviousTransforms() {
+    const p = this.state.player;
+    p.prevX = p.x;
+    p.prevY = p.y;
 
-    if (this.state.phase === GameState.PAUSED) {
-      return;
+    for (const e of this.state.entities) {
+      e.prevX = e.x;
+      e.prevY = e.y;
+      e.prevRotation = e.rotation;
     }
+
+    for (const part of this.state.particles) {
+      part.prevX = part.x;
+      part.prevY = part.y;
+    }
+  }
+
+  /** @private — advance simulation by exactly one fixed timestep (`FIXED_DT`) */
+  _fixedStep(dt) {
+    this._snapshotPreviousTransforms();
+    this.state.time += dt;
+    this.state.tick += 1;
 
     const bgSpeed = this.state.phase === GameState.PLAYING ? 1.15 : 0.45;
     this.renderer.updateBackground(dt, bgSpeed);
@@ -205,29 +350,53 @@ export class GameEngine {
     this._updateParticles(dt);
 
     if (this.state.phase !== GameState.PLAYING) {
-      // Gently glide player back toward center on non-playing screens.
-      const center = this.renderer.width / 2;
+      // Gently glide catcher back to center on non-playing screens.
+      const center = WORLD.width / 2;
       const diff = center - this.state.player.x;
       this.state.player.vx = diff * 2.5;
       this.state.player.x += this.state.player.vx * dt;
       return;
     }
 
+    this._updateTimers(dt);
     this._updatePlayer(dt);
     this._updateSpawner(dt);
     this._updateEntities(dt);
   }
 
   /** @private */
+  _updateTimers(dt) {
+    if (this._timers.length === 0) return;
+
+    const due = [];
+    for (let i = this._timers.length - 1; i >= 0; i--) {
+      const timer = this._timers[i];
+      timer.remaining -= dt;
+      if (timer.remaining <= 1e-9) {
+        due.push(timer);
+        if (timer.repeat !== null) {
+          timer.remaining += timer.repeat;
+        } else {
+          this._timers.splice(i, 1);
+        }
+      }
+    }
+
+    for (const timer of due) {
+      timer.callback();
+    }
+  }
+
+  /** @private */
   _updatePlayer(dt) {
     const p = this.state.player;
-    const minX = p.width / 2 + 12;
-    const maxX = Math.max(minX, this.renderer.width - p.width / 2 - 12);
+    const minX = p.width / 2 + 24;
+    const maxX = WORLD.width - p.width / 2 - 24;
 
     if (this.input.pointerX !== null) {
       const target = Math.min(Math.max(this.input.pointerX, minX), maxX);
       const diff = target - p.x;
-      p.vx = Math.max(-p.speed * 1.4, Math.min(p.speed * 1.4, diff * 12));
+      p.vx = Math.max(-p.speed * 1.45, Math.min(p.speed * 1.45, diff * 12));
     } else {
       const dir = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
       if (dir !== 0) {
@@ -247,12 +416,14 @@ export class GameEngine {
     if (this.spawnTimer > 0) return;
 
     const cfg = this.state.levelConfig;
-    this.spawnTimer = cfg.spawnInterval * (0.82 + Math.random() * 0.36);
+    this.spawnTimer += cfg.spawnInterval * (0.82 + Math.random() * 0.36);
 
     const kind = pickSpawnKind(cfg);
     const radius = kind === 'comet' ? 13 : kind === 'hazard' ? 17 : 14;
-    const margin = radius + 24;
-    const x = margin + Math.random() * Math.max(10, this.renderer.width - margin * 2);
+    const margin = radius + 48;
+    const x = margin + Math.random() * Math.max(10, WORLD.width - margin * 2);
+    const y = -radius * 2;
+    const rotation = Math.random() * Math.PI * 2;
     const speed =
       cfg.fallSpeedMin +
       Math.random() * (cfg.fallSpeedMax - cfg.fallSpeedMin) +
@@ -261,10 +432,13 @@ export class GameEngine {
     this.state.entities.push({
       kind,
       x,
-      y: -radius * 2,
+      y,
+      prevX: x,
+      prevY: y,
       radius,
       vy: speed,
-      rotation: Math.random() * Math.PI * 2,
+      rotation,
+      prevRotation: rotation,
       spin: (Math.random() - 0.5) * (kind === 'hazard' ? 2.4 : 1.4),
       points: kind === 'comet' ? 25 : kind === 'star' ? 10 : 0,
     });
@@ -279,7 +453,7 @@ export class GameEngine {
       entity.y += entity.vy * dt;
       entity.rotation += entity.spin * dt;
 
-      // Simple AABB-vs-circle catch check against the player cradle.
+      // Simple AABB-vs-circle catch check against the player cradle in world space.
       const hitX = Math.abs(entity.x - p.x) <= p.width * 0.52 + entity.radius * 0.65;
       const hitY = Math.abs(entity.y - p.y) <= p.height * 0.65 + entity.radius * 0.65;
 
@@ -289,7 +463,7 @@ export class GameEngine {
         continue;
       }
 
-      if (entity.y - entity.radius > this.renderer.height + 16) {
+      if (entity.y - entity.radius > WORLD.height + 16) {
         if (entity.kind !== 'hazard') {
           this.audio.playMiss();
         }
@@ -336,7 +510,7 @@ export class GameEngine {
     }
   }
 
-  /** @private — minimal burst hook ready for Phase 2+ FX */
+  /** @private */
   _spawnBurst(x, y, color, count) {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
@@ -345,6 +519,8 @@ export class GameEngine {
       this.state.particles.push({
         x,
         y,
+        prevX: x,
+        prevY: y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         size: 2 + Math.random() * 2.5,
@@ -390,5 +566,36 @@ export class GameEngine {
       level: this.state.level,
       lives: this.state.lives,
     });
+  }
+
+  /** @private */
+  _emitTelemetry() {
+    const metrics = {
+      fps: this._telemetry.fps,
+      ups: this._telemetry.ups,
+      fixedHz: Math.round(1 / FIXED_DT),
+      clampedFrames: this._telemetry.clampedFrames,
+      dpr: this.renderer.dpr,
+      worldWidth: WORLD.width,
+      worldHeight: WORLD.height,
+      playfieldScale: this.renderer.playfield.scale,
+      phase: this.state.phase,
+      level: this.state.level,
+      levelName: this.state.levelConfig.name,
+    };
+
+    this.onTelemetry(metrics);
+
+    if (this.state.phase === GameState.PAUSED) {
+      this.onStatus('Paused');
+    } else if (this.state.phase === GameState.PLAYING) {
+      this.onStatus(
+        `L${metrics.level} ${metrics.levelName} • ${metrics.fps} FPS • ${metrics.fixedHz}Hz fixed • ${metrics.dpr}x DPR`,
+      );
+    } else {
+      this.onStatus(
+        `${metrics.worldWidth}×${metrics.worldHeight} orbital • ${metrics.dpr}x DPR • ${metrics.fixedHz}Hz fixed`,
+      );
+    }
   }
 }
